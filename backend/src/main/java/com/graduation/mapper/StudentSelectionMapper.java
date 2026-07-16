@@ -1,0 +1,19 @@
+package com.graduation.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.graduation.entity.StudentSelection;
+import com.graduation.vo.StudentSelectionVO;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
+
+@Mapper
+public interface StudentSelectionMapper extends BaseMapper<StudentSelection> {
+    List<StudentSelection> selectByStudentId(@Param("studentId") Long studentId);
+    List<StudentSelection> selectByTopicId(@Param("topicId") Long topicId);
+    List<StudentSelection> selectByTeacherId(@Param("teacherId") Long teacherId);
+    List<StudentSelectionVO> selectByTeacherIdVO(@Param("teacherId") Long teacherId);
+    int countByTopicId(@Param("topicId") Long topicId);
+    int countByTeacherId(@Param("teacherId") Long teacherId);
+}

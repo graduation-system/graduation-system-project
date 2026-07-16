@@ -1,0 +1,45 @@
+:root {
+  --primary-color: #409eff;
+  --sidebar-bg: #304156;
+  --sidebar-active: #409eff;
+  --sidebar-text: #bfcbd9;
+  --sidebar-text-active: #fff;
+  --header-height: 60px;
+  --sidebar-width: 220px;
+  --bg-color: #f0f2f5;
+  --card-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.08);
+  --border-radius: 8px;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: #303133;
+  background-color: var(--bg-color);
+}
+
+#app {
+  height: 100vh;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(0, 0, 0, 0.15);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-track {
+  background-color: transparent;
+}

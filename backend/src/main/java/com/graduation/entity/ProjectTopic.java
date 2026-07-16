@@ -1,0 +1,39 @@
+package com.graduation.entity;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import lombok.Data;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Data
+@TableName("project_topic")
+public class ProjectTopic {
+    @TableId(type = IdType.AUTO)
+    private Long id;
+    private String topicCode;
+    private String topicName;
+    private Long majorId;
+    private String majorName;
+    private String targetMajorIds;
+    private String targetMajorNames;
+    private String topicType;
+    private Integer isEnterprise;
+    private String enterpriseName;
+    private String abstractContent;
+    private String techRoute;
+    private String expectedResult;
+    private String difficultyLevel;
+    private Long teacherId;
+    private String teacherName;
+    private Long deptId;
+    private Integer status;
+    private String rejectReason;
+    private Long reviewerId;
+    private LocalDateTime reviewTime;
+    private Integer selectedCount;
+    private LocalDateTime createTime;
+    private LocalDateTime updateTime;
+}

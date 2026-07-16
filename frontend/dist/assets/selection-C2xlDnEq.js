@@ -1,0 +1,1 @@
+import{z as t}from"./index-DRAVbH7V.js";function i(){return t({url:"/selection/my",method:"get"})}function s(e){return t({url:"/selection/submit",method:"post",data:e})}function n(e){return t({url:"/selection/topics/available",method:"get",params:e})}export{n as a,i as g,s};

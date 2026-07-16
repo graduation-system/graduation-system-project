@@ -1,0 +1,162 @@
+<template>
+  <el-card shadow="never">
+    <template #header>
+      <div class="card-header">
+        <span>时间节点设置</span>
+        <el-button type="primary" @click="handleAdd">新增节点</el-button>
+      </div>
+    </template>
+
+    <el-table :data="tableData" stripe v-loading="loading" border>
+      <el-table-column prop="nodeCode" label="节点编码" width="130" />
+      <el-table-column prop="nodeName" label="节点名称" width="180" />
+      <el-table-column label="时间范围" min-width="280">
+        <template #default="{ row }">
+          {{ formatTime(row.startTime) }} ~ {{ row.endTime ? formatTime(row.endTime) : '长期有效' }}
+        </template>
+      </el-table-column>
+      <el-table-column prop="targetGrade" label="适用年级" width="100" />
+      <el-table-column prop="scopeType" label="范围" width="80" />
+      <el-table-column prop="status" label="状态" width="80">
+        <template #default="{ row }">
+          <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
+            {{ row.status === 1 ? '开启' : '关闭' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="description" label="说明" show-overflow-tooltip />
+      <el-table-column label="操作" width="180" fixed="right">
+        <template #default="{ row }">
+          <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
+          <el-button :type="row.status === 1 ? 'warning' : 'success'" link
+            @click="toggleStatus(row)">
+            {{ row.status === 1 ? '关闭' : '开启' }}
+          </el-button>
+          <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="550px" destroy-on-close>
+      <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
+        <el-form-item label="节点编码" prop="nodeCode">
+          <el-input v-model="formData.nodeCode" />
+        </el-form-item>
+        <el-form-item label="节点名称" prop="nodeName">
+          <el-input v-model="formData.nodeName" />
+        </el-form-item>
+        <el-form-item label="开始时间" prop="startTime">
+          <el-date-picker v-model="formData.startTime" type="datetime" style="width: 100%;" />
+        </el-form-item>
+        <el-form-item label="结束时间">
+          <el-date-picker v-model="formData.endTime" type="datetime" style="width: 100%;" clearable />
+        </el-form-item>
+        <el-form-item label="适用年级">
+          <el-input v-model="formData.targetGrade" placeholder="留空表示全院" />
+        </el-form-item>
+        <el-form-item label="适用范围">
+          <el-select v-model="formData.scopeType" style="width: 100%;">
+            <el-option label="全院" value="ALL" />
+            <el-option label="指定系" value="DEPT" />
+            <el-option label="指定年级" value="GRADE" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="说明">
+          <el-input v-model="formData.description" type="textarea" :rows="2" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmit">确定</el-button>
+      </template>
+    </el-dialog>
+  </el-card>
+</template>
+
+<script setup>
+import { ref, reactive, onMounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { getTimeNodePage, createTimeNode, updateTimeNode, deleteTimeNode } from '@/api/timenode'
+
+const loading = ref(false)
+const tableData = ref([])
+const dialogVisible = ref(false)
+const dialogTitle = ref('新增节点')
+const formRef = ref(null)
+
+const formData = reactive({ id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: '', scopeType: 'ALL', description: '', status: 1 })
+
+const rules = {
+  nodeCode: [{ required: true, message: '请输入节点编码', trigger: 'blur' }],
+  nodeName: [{ required: true, message: '请输入节点名称', trigger: 'blur' }]
+}
+
+function formatTime(time) {
+  if (!time) return ''
+  const d = new Date(time)
+  const pad = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+async function loadData() {
+  loading.value = true
+  try {
+    const res = await getTimeNodePage({ current: 1, size: 100 })
+    tableData.value = res.records || []
+  } catch (e) { /* silent */ } finally { loading.value = false }
+}
+
+function handleAdd() {
+  dialogTitle.value = '新增节点'
+  Object.assign(formData, { id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: '', scopeType: 'ALL', description: '', status: 1 })
+  dialogVisible.value = true
+}
+
+function handleEdit(row) {
+  dialogTitle.value = '编辑节点'
+  Object.assign(formData, { ...row })
+  dialogVisible.value = true
+}
+
+async function handleSubmit() {
+  const valid = await formRef.value.validate().catch(() => false)
+  if (!valid) return
+  try {
+    if (formData.id) await updateTimeNode(formData)
+    else await createTimeNode(formData)
+    ElMessage.success('操作成功')
+    dialogVisible.value = false
+    loadData()
+  } catch (e) { /* silent */ }
+}
+
+async function toggleStatus(row) {
+  try {
+    row.status = row.status === 1 ? 0 : 1
+    await updateTimeNode(row)
+    ElMessage.success('操作成功')
+    loadData()
+  } catch (e) { /* silent */ }
+}
+
+async function handleDelete(row) {
+  await ElMessageBox.confirm(`确定删除节点 "${row.nodeName}" 吗？`, '提示', { type: 'warning' })
+  try {
+    await deleteTimeNode(row.id)
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e) { /* silent */ }
+}
+
+onMounted(loadData)
+</script>
+
+<style scoped lang="scss">
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  font-size: 16px;
+}
+</style>

@@ -1,0 +1,142 @@
+package com.graduation.controller;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.graduation.dto.SelectionDTO;
+import com.graduation.entity.ProjectTopic;
+import com.graduation.entity.StudentSelection;
+import com.graduation.entity.SysUser;
+import com.graduation.result.PageResult;
+import com.graduation.result.R;
+import com.graduation.service.ProjectTopicService;
+import com.graduation.service.SysUserService;
+import com.graduation.service.StudentSelectionService;
+import com.graduation.vo.StudentSelectionVO;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/selection")
+@RequiredArgsConstructor
+public class SelectionController {
+
+    private final StudentSelectionService selectionService;
+    private final ProjectTopicService topicService;
+    private final SysUserService sysUserService;
+
+    @GetMapping("/my")
+    @PreAuthorize("hasAnyAuthority('STUDENT','TEACHER')")
+    public R<List<StudentSelection>> mySelections(Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        return R.ok(selectionService.getByStudentId(user.getId()));
+    }
+
+    @GetMapping("/teacher/{teacherId}")
+    @PreAuthorize("hasAnyAuthority('TEACHER')")
+    public R<List<StudentSelection>> byTeacher(@PathVariable Long teacherId) {
+        return R.ok(selectionService.getByTeacherId(teacherId));
+    }
+
+    @GetMapping("/topic/{topicId}")
+    @PreAuthorize("hasAnyAuthority('TEACHER','STUDENT')")
+    public R<List<StudentSelection>> byTopic(@PathVariable Long topicId) {
+        return R.ok(selectionService.getByTopicId(topicId));
+    }
+
+    @GetMapping("/page")
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<PageResult<StudentSelection>> page(@RequestParam(defaultValue = "1") long current,
+                                                 @RequestParam(defaultValue = "10") long size,
+                                                 @RequestParam(required = false) String grade,
+                                                 @RequestParam(required = false) String phase) {
+        Page<StudentSelection> page = new Page<>(current, size);
+        LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
+        if (grade != null && !grade.isEmpty()) wrapper.eq(StudentSelection::getGrade, grade);
+        if (phase != null && !phase.isEmpty()) wrapper.eq(StudentSelection::getSelectionPhase, phase);
+        wrapper.orderByDesc(StudentSelection::getId);
+        Page<StudentSelection> result = selectionService.page(page, wrapper);
+        return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
+    }
+
+    @PostMapping("/submit")
+    @PreAuthorize("hasAnyAuthority('STUDENT')")
+    public R<Void> submit(@RequestBody SelectionDTO dto, Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        dto.setStudentId(user.getId());
+        selectionService.submitSelection(user.getId(), dto);
+        return R.ok();
+    }
+
+    /**
+     * 获取学生当前阶段和选题权限
+     */
+    @GetMapping("/my-phase")
+    @PreAuthorize("hasAnyAuthority('STUDENT')")
+    public R<Map<String, Object>> myPhase(Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        String phase = selectionService.getCurrentPhase(user.getId());
+        boolean canSelect = selectionService.canSelect(user.getId());
+        Map<String, Object> result = new java.util.HashMap<>();
+        result.put("phase", phase);
+        result.put("canSelect", canSelect);
+        if (!canSelect) {
+            result.put("tip", "您已进入第四阶段（手动分配阶段），请联系系管理员进行分配");
+        } else {
+            result.put("tip", "您的当前阶段：" + getPhaseLabel(phase));
+        }
+        return R.ok(result);
+    }
+
+    private String getPhaseLabel(String phase) {
+        switch (phase) {
+            case "PHASE1": return "第一阶段（双创优先/已选导师学生）";
+            case "PHASE2": return "第二阶段";
+            case "PHASE3": return "第三阶段";
+            default: return "第四阶段（手动分配）";
+        }
+    }
+
+    @GetMapping("/topics/available")
+    @PreAuthorize("hasAnyAuthority('STUDENT','TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<List<ProjectTopic>> availableTopics(@RequestParam(required = false) Long majorId,
+                                                   @RequestParam(required = false) String type,
+                                                   @RequestParam(required = false) String keyword) {
+        LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(ProjectTopic::getStatus, 1);
+        if (majorId != null) wrapper.eq(ProjectTopic::getMajorId, majorId);
+        if (type != null && !type.isEmpty()) wrapper.eq(ProjectTopic::getTopicType, type);
+        if (keyword != null && !keyword.isEmpty()) {
+            wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword));
+        }
+        wrapper.orderByDesc(ProjectTopic::getCreateTime);
+        return R.ok(topicService.list(wrapper));
+    }
+
+    @GetMapping("/candidates")
+    @PreAuthorize("hasAnyAuthority('TEACHER')")
+    public R<List<StudentSelectionVO>> candidates(Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        return R.ok(selectionService.getCandidatesByTeacherId(user.getId()));
+    }
+
+    @PutMapping("/confirm/{id}")
+    @PreAuthorize("hasAnyAuthority('TEACHER')")
+    public R<Void> confirm(@PathVariable Long id, Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        selectionService.confirmStudent(id, user.getId());
+        return R.ok();
+    }
+
+    @PutMapping("/reject/{id}")
+    @PreAuthorize("hasAnyAuthority('TEACHER')")
+    public R<Void> reject(@PathVariable Long id, Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        selectionService.rejectStudent(id, user.getId());
+        return R.ok();
+    }
+}

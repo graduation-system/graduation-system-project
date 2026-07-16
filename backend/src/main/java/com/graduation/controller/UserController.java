@@ -1,0 +1,100 @@
+package com.graduation.controller;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.graduation.entity.SysUser;
+import com.graduation.result.PageResult;
+import com.graduation.result.R;
+import com.graduation.service.SysUserService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@RestController
+@RequestMapping("/user")
+@RequiredArgsConstructor
+public class UserController {
+
+    private final SysUserService userService;
+    private final PasswordEncoder passwordEncoder;
+
+    @GetMapping("/page")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<PageResult<SysUser>> page(@RequestParam(defaultValue = "1") long current,
+                                        @RequestParam(defaultValue = "10") long size,
+                                        @RequestParam(required = false) String keyword) {
+        Page<SysUser> page = new Page<>(current, size);
+        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
+        if (keyword != null && !keyword.isEmpty()) {
+            wrapper.and(w -> w.like(SysUser::getUsername, keyword).or().like(SysUser::getRealName, keyword));
+        }
+        wrapper.orderByDesc(SysUser::getId);
+        Page<SysUser> result = userService.page(page, wrapper);
+        return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<SysUser> getById(@PathVariable Long id) {
+        return R.ok(userService.getById(id));
+    }
+
+    @PostMapping
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<Void> create(@RequestBody SysUser user) {
+        user.setPassword(passwordEncoder.encode(user.getPassword() != null ? user.getPassword() : "123456"));
+        user.setStatus(1);
+        user.setCreateTime(LocalDateTime.now());
+        return userService.save(user) ? R.ok() : R.fail();
+    }
+
+    @PutMapping
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<Void> update(@RequestBody SysUser user) {
+        if (user.getPassword() != null && !user.getPassword().isEmpty()) {
+            user.setPassword(passwordEncoder.encode(user.getPassword()));
+        } else {
+            user.setPassword(null);
+        }
+        return userService.updateById(user) ? R.ok() : R.fail();
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<Void> delete(@PathVariable Long id) {
+        return userService.removeById(id) ? R.ok() : R.fail();
+    }
+
+    @PutMapping("/status/{id}/{status}")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<Void> updateStatus(@PathVariable Long id, @PathVariable Integer status) {
+        SysUser user = new SysUser();
+        user.setId(id);
+        user.setStatus(status);
+        return userService.updateById(user) ? R.ok() : R.fail();
+    }
+
+    @GetMapping("/list")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<List<SysUser>> list(@RequestParam(required = false) String roleType) {
+        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(SysUser::getStatus, 1);
+        if ("TEACHER".equals(roleType)) {
+            wrapper.and(w -> w.like(SysUser::getRoleCodes, "TEACHER"));
+        } else if ("STUDENT".equals(roleType)) {
+            wrapper.and(w -> w.like(SysUser::getRoleCodes, "STUDENT"));
+        }
+        wrapper.orderByAsc(SysUser::getId);
+        return R.ok(userService.list(wrapper));
+    }
+
+    @PutMapping("/advisor")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<Void> updateAdvisor(@RequestParam Long userId, @RequestParam(required = false) Long advisorId) {
+        return userService.updateAdvisor(userId, advisorId) ? R.ok() : R.fail();
+    }
+}

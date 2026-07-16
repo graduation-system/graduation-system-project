@@ -1,0 +1,15 @@
+package com.graduation.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.graduation.entity.MentorAssignment;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
+
+@Mapper
+public interface MentorAssignmentMapper extends BaseMapper<MentorAssignment> {
+    List<MentorAssignment> selectByTeacherId(@Param("teacherId") Long teacherId);
+    List<MentorAssignment> selectByStudentId(@Param("studentId") Long studentId);
+    int countByTeacherId(@Param("teacherId") Long teacherId);
+}

@@ -1,0 +1,90 @@
+package com.graduation.controller;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.graduation.dto.TopicDTO;
+import com.graduation.entity.ProjectTopic;
+import com.graduation.entity.SysUser;
+import com.graduation.result.PageResult;
+import com.graduation.result.R;
+import com.graduation.service.ProjectTopicService;
+import com.graduation.service.SysUserService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/topic")
+@RequiredArgsConstructor
+public class TopicController {
+
+    private final ProjectTopicService topicService;
+    private final SysUserService sysUserService;
+
+    @GetMapping("/page")
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<PageResult<ProjectTopic>> page(@RequestParam(defaultValue = "1") long current,
+                                             @RequestParam(defaultValue = "10") long size,
+                                             @RequestParam(required = false) Integer status,
+                                             @RequestParam(required = false) String keyword,
+                                             @RequestParam(required = false) Long majorId) {
+        Page<ProjectTopic> page = new Page<>(current, size);
+        LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
+        if (status != null) wrapper.eq(ProjectTopic::getStatus, status);
+        if (keyword != null && !keyword.isEmpty()) {
+            wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword).or().like(ProjectTopic::getTopicCode, keyword));
+        }
+        if (majorId != null) wrapper.eq(ProjectTopic::getMajorId, majorId);
+        wrapper.orderByDesc(ProjectTopic::getCreateTime);
+        Page<ProjectTopic> result = topicService.page(page, wrapper);
+        return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
+    }
+
+    @GetMapping("/approved")
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','TEACHER','STUDENT')")
+    public R<List<ProjectTopic>> approvedTopics(@RequestParam(required = false) Long majorId,
+                                                  @RequestParam(required = false) String keyword) {
+        LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(ProjectTopic::getStatus, 1);
+        if (majorId != null) wrapper.eq(ProjectTopic::getMajorId, majorId);
+        if (keyword != null && !keyword.isEmpty()) {
+            wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword)
+                    .or().like(ProjectTopic::getTopicCode, keyword));
+        }
+        wrapper.orderByDesc(ProjectTopic::getCreateTime);
+        return R.ok(topicService.list(wrapper));
+    }
+
+    @GetMapping("/my")
+    @PreAuthorize("hasAnyAuthority('TEACHER')")
+    public R<List<ProjectTopic>> myTopics(Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        return R.ok(topicService.getByTeacherId(user.getId()));
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','TEACHER','STUDENT')")
+    public R<ProjectTopic> getById(@PathVariable Long id) {
+        return R.ok(topicService.getById(id));
+    }
+
+    @PostMapping("/submit")
+    @PreAuthorize("hasAnyAuthority('TEACHER')")
+    public R<Void> submit(@RequestBody TopicDTO dto, Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        topicService.submitTopic(dto, user.getId());
+        return R.ok();
+    }
+
+    @PostMapping("/review/{id}/{status}")
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<Void> review(@PathVariable Long id, @PathVariable Integer status,
+                           @RequestParam(required = false) String reason, Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        topicService.reviewTopic(id, status, reason, user.getId());
+        return R.ok();
+    }
+}
