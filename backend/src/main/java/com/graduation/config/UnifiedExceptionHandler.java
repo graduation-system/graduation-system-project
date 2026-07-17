@@ -40,20 +40,6 @@ public class UnifiedExceptionHandler implements AuthenticationEntryPoint, org.sp
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException accessDeniedException) throws IOException, ServletException {
         response.setContentType("application/json;charset=UTF-8");
         response.setStatus(403);
-        String principalName = "unknown";
-        try {
-            org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null) {
-                principalName = auth.getName();
-                System.out.println("========== ACCESS DENIED DEBUG ==========");
-                System.out.println("principal: " + principalName);
-                System.out.println("authorities: " + auth.getAuthorities());
-                System.out.println("request URI: " + request.getRequestURI());
-                System.out.println("=========================================");
-            }
-        } catch (Exception e) {
-            System.out.println("AccessDenied but auth unavailable: " + e.getMessage());
-        }
         response.getWriter().write(new ObjectMapper().writeValueAsString(R.fail("权限不足")));
     }
 }

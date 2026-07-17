@@ -18,6 +18,7 @@ public class StudentSelectionVO {
     private String teacherName;
     private Integer volunteerOrder;
     private String selectionPhase;
+    private String currentPhase;
     private Integer status;
     private Integer isDoubleInnovation;
     private LocalDateTime createTime;

@@ -35,7 +35,9 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
             wrapper.eq(TimeNode::getTargetGrade, grade);
         }
         TimeNode node = getOne(wrapper);
-        log.info("查询时间节点(code={}, grade={}), result={}", code, grade, node != null ? node.getId() : null);
+        log.info("查询时间节点(code={}, grade={}), result={}, sql: node_code='{}' AND {}",
+                code, grade, node != null ? node.getId() : "null",
+                code, StrUtil.isNotBlank(grade) ? "target_grade='" + grade + "'" : "1=1");
         return node;
     }
 

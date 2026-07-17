@@ -19,7 +19,8 @@
       </el-table-column>
       <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
       <el-table-column prop="volunteerOrder" label="志愿" width="70" />
-      <el-table-column prop="selectionPhase" label="阶段" width="100" />
+      <el-table-column prop="selectionPhase" label="提交阶段" width="100" />
+      <el-table-column prop="currentPhase" label="当前阶段" width="100" />
       <el-table-column prop="status" label="状态" width="100">
         <template #default="{ row }">
           <el-tag :type="statusType(row.status)" size="small">

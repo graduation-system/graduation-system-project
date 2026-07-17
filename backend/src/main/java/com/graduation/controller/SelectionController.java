@@ -85,7 +85,7 @@ public class SelectionController {
         result.put("phase", phase);
         result.put("canSelect", canSelect);
         if (!canSelect) {
-            result.put("tip", "您已进入第四阶段（手动分配阶段），请联系系管理员进行分配");
+            result.put("tip", "当前阶段（" + getPhaseLabel(phase) + "）时间窗口已关闭，暂无法选题");
         } else {
             result.put("tip", "您的当前阶段：" + getPhaseLabel(phase));
         }
@@ -94,9 +94,9 @@ public class SelectionController {
 
     private String getPhaseLabel(String phase) {
         switch (phase) {
-            case "PHASE1": return "第一阶段（双创优先/已选导师学生）";
-            case "PHASE2": return "第二阶段";
-            case "PHASE3": return "第三阶段";
+            case "PHASE1": return "第一阶段（双创/有本科导师学生优先选题）";
+            case "PHASE2": return "第二阶段（普通学生自主选题）";
+            case "PHASE3": return "第三阶段（补选）";
             default: return "第四阶段（手动分配）";
         }
     }

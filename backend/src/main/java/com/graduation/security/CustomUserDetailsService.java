@@ -25,17 +25,11 @@ public class CustomUserDetailsService implements UserDetailsService {
         if (user == null) {
             throw new UsernameNotFoundException("用户不存在: " + username);
         }
-        String roleCodes = user.getRoleCodes();
-        System.out.println("========== DEBUG loadUserByUsername ==========");
-        System.out.println("username: " + username);
-        System.out.println("roleCodes from DB: [" + roleCodes + "]");
-        List<SimpleGrantedAuthority> authorities = Arrays.stream(roleCodes.split(","))
+        List<SimpleGrantedAuthority> authorities = Arrays.stream(user.getRoleCodes().split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .map(SimpleGrantedAuthority::new)
                 .collect(Collectors.toList());
-        System.out.println("authorities loaded: " + authorities);
-        System.out.println("===============================================");
         return new org.springframework.security.core.userdetails.User(
                 user.getUsername(), user.getPassword(), user.getStatus() == 1, true, true, true, authorities);
     }

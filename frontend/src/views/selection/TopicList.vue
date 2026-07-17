@@ -137,26 +137,16 @@ async function loadMajors() {
 async function checkSelectionAllowed() {
   try {
     const res = await getMyPhase()
-    console.log('=== checkSelectionAllowed ===')
-    console.log('API response:', res)
     selectionAllowed.value = res.canSelect
     currentPhaseLabel.value = res.tip
     selectionTip.value = res.tip
-    console.log('After assignment - currentPhaseLabel:', currentPhaseLabel.value)
-    console.log('=============================')
   } catch (e) {
-    console.error('checkSelectionAllowed error:', e)
     selectionAllowed.value = true
     currentPhaseLabel.value = ''
   }
 }
 
 function handleSelect(row) {
-  console.log('=== handleSelect ===')
-  console.log('selectionAllowed:', selectionAllowed.value)
-  console.log('currentPhaseLabel:', currentPhaseLabel.value)
-  console.log('selectionTip:', selectionTip.value)
-  console.log('=====================')
   if (!selectionAllowed.value) {
     ElMessage.warning(selectionTip.value)
     return
