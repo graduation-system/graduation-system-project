@@ -12,6 +12,9 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Arrays;
+import java.util.List;
+
 @RestController
 @RequestMapping("/auth")
 @RequiredArgsConstructor
@@ -36,7 +39,27 @@ public class AuthController {
             if (user == null || user.getStatus() != 1) {
                 return R.fail("账户不存在或已被禁用");
             }
-            String roles = user.getRoleCodes().split(",")[0];
+
+            // ====== 修改部分 开始 ======
+            // 定义权限优先级（从高到低）
+            List<String> rolePriority = Arrays.asList("COLLEGE_ADMIN", "DEPT_ADMIN", "TEACHER", "STUDENT");
+
+            String highestRole = null;
+            if (user.getRoleCodes() != null && !user.getRoleCodes().isEmpty()) {
+                // 按优先级遍历，用户拥有的第一个匹配的角色即为最高权限
+                for (String priorityRole : rolePriority) {
+                    for (String userRole : user.getRoleCodes().split(",")) {
+                        if (priorityRole.equals(userRole.trim())) {
+                            highestRole = priorityRole;
+                            break; // 找到最高权限，跳出内层循环
+                        }
+                    }
+                    if (highestRole != null) {
+                        break; // 已经找到最高权限，跳出外层循环
+                    }
+                }
+            }
+
             String token = jwtUtil.generateToken(user.getUsername(), user.getRoleCodes());
             response.setHeader("Authorization", token);
             response.setHeader("Access-Token-Expire", String.valueOf(jwtUtil.parseToken(token).getExpiration().getTime()));
@@ -47,7 +70,7 @@ public class AuthController {
             vo.setUsername(user.getUsername());
             vo.setRealName(user.getRealName());
             vo.setRoles(user.getRoleCodes());
-            vo.setUserType(roles);
+            vo.setUserType(highestRole);
             vo.setGrade(user.getGrade());
             vo.setAdvisorId(user.getAdvisorId());
             if (user.getAdvisorId() != null) {
