@@ -22,7 +22,7 @@
       <el-col :span="12">
         <el-card shadow="hover">
           <template #header><span>各课题选题人数</span></template>
-          <v-chart :option="barChartOption" autoresize style="height: 320px;" />
+          <v-chart :option="barChartOption" autoresize style="height: 360px;" />
         </el-card>
       </el-col>
       <el-col :span="12">
@@ -103,10 +103,22 @@ const statsCards = [
 
 const barChartOption = computed(() => ({
   tooltip: { trigger: 'axis' },
-  xAxis: { type: 'category', data: topicSelectionData.value.map(i => i.name), axisLabel: { interval: 0, fontSize: 11 } },
+  xAxis: {
+    type: 'category',
+    data: topicSelectionData.value.map(i => i.name),
+    axisLabel: {
+      interval: 0,
+      fontSize: 11,
+      width: 70,
+      overflow: 'breakAll',
+      lineHeight: 16,
+      margin: 12,
+      align: 'center'
+    }
+  },
   yAxis: { type: 'value' },
   series: [{ type: 'bar', data: topicSelectionData.value.map(i => i.value), itemStyle: { color: '#409eff' } }],
-  grid: { bottom: 80 }
+  grid: { left: 45, right: 25, bottom: 20, containLabel: true }
 }))
 
 const pieChartOption = computed(() => ({
