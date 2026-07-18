@@ -79,7 +79,7 @@ public class UserController {
     }
 
     @GetMapping("/list")
-    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN','DEPT_ADMIN')")
     public R<List<SysUser>> list(@RequestParam(required = false) String roleType) {
         LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(SysUser::getStatus, 1);
