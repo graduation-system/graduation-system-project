@@ -1,15 +1,11 @@
 package com.graduation.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.graduation.dto.SelectionDTO;
 import com.graduation.dto.SelectionDTO.VolunteerDTO;
-import com.graduation.entity.MentorAssignment;
+import com.graduation.entity.*;
 import com.graduation.vo.StudentSelectionVO;
-import com.graduation.entity.OperationLog;
-import com.graduation.entity.ProjectTopic;
-import com.graduation.entity.StudentSelection;
-import com.graduation.entity.SysUser;
 import com.graduation.mapper.MentorAssignmentMapper;
 import com.graduation.mapper.OperationLogMapper;
 import com.graduation.mapper.ProjectTopicMapper;
@@ -53,6 +49,13 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         // 第四阶段不允许学生选题
         if ("PHASE4".equals(currentPhase)) {
             throw new RuntimeException("您已进入第四阶段（手动分配阶段），请联系系管理员进行分配");
+        }
+
+        // 校验当前阶段的时间窗口是否开放
+        String phaseNum = currentPhase.replace("PHASE", "");
+        String phaseCode = buildNodeCode("SELECTION_" + phaseNum, student.getGrade());
+        if (!isNodeOpen(phaseCode, student.getGrade())) {
+            throw new RuntimeException("当前阶段已关闭，无法提交志愿");
         }
 
         List<VolunteerDTO> volunteers = dto.getVolunteers();
@@ -176,102 +179,109 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
 
     @Override
     public List<StudentSelectionVO> getCandidatesByTeacherId(Long teacherId) {
-        return baseMapper.selectByTeacherIdVO(teacherId);
+        List<StudentSelectionVO> list = baseMapper.selectByTeacherIdVO(teacherId);
+        for (StudentSelectionVO vo : list) {
+            vo.setCurrentPhase(getCurrentPhase(vo.getStudentId()));
+        }
+        return list;
     }
 
     /**
-     * 获取学生当前应处的阶段
-     * 规则：
-     *   PHASE1: 符合当前阶段时间窗口且(双创学生 OR 已分配过导师)
-     *   PHASE2: 符合当前阶段时间窗口且未在第一阶段参与过
-     *   PHASE3: 符合当前阶段时间窗口且前两阶段未成功分配
-     *   PHASE4: 仍未解决，进入手动分配阶段
+     * 获取学生当前应处的阶段（只看身份，不看时间窗口）
+     *   PHASE1: 双创学生 OR 有本科导师的学生
+     *   PHASE2: 普通学生（非双创、无导师）
+     *   PHASE3: 提交过志愿但未被录取的学生补选
+     *   PHASE4: 手动分配阶段
      */
     @Override
     public String getCurrentPhase(Long studentId) {
         SysUser student = sysUserMapper.selectById(studentId);
         if (student == null) {
+            log.warn("getCurrentPhase: 学生不存在, studentId={}", studentId);
             return "PHASE4";
         }
 
-        String grade = student.getGrade();
         boolean isDoubleInnovation = student.getIsDoubleInnovation() != null && student.getIsDoubleInnovation() == 1;
         boolean hasAdvisor = student.getAdvisorId() != null;
+        String grade = student.getGrade();
 
-        // 检查是否已提交过志愿
-        LambdaQueryWrapper<StudentSelection> selCheck = new LambdaQueryWrapper<>();
-        selCheck.eq(StudentSelection::getStudentId, studentId);
-        long selectionCount = count(selCheck);
-
-        System.out.println("========== getCurrentPhase DEBUG ==========");
-        System.out.println("studentId=" + studentId + ", grade=" + grade);
-        System.out.println("isDoubleInnovation=" + isDoubleInnovation + ", hasAdvisor=" + hasAdvisor + ", selectionCount=" + selectionCount);
+        log.info("getCurrentPhase: studentId={}, grade={}, isDoubleInnovation={}, hasAdvisor={}",
+                studentId, grade, isDoubleInnovation, hasAdvisor);
 
         // PHASE1: 双创学生 OR 有本科导师的学生
-        boolean p1Open = isPhaseWindowOpen("PHASE1_START", "PHASE1_END", grade);
-        System.out.println("PHASE1 window open: " + p1Open);
         if (isDoubleInnovation || hasAdvisor) {
-            if (p1Open) {
-                System.out.println("Returning PHASE1 (double innovation or has advisor)");
-                return "PHASE1";
-            }
+            String nodeCode = buildNodeCode("SELECTION_P1", grade);
+            boolean open = isNodeOpen(nodeCode, grade);
+            log.info("getCurrentPhase: PHASE1, nodeCode={}, grade={}, isOpen={}", nodeCode, grade, open);
+            return "PHASE1";
         }
 
-        // PHASE2: 普通学生第一轮选题（未提交过志愿）
-        boolean p2Open = isPhaseWindowOpen("PHASE2_START", "PHASE2_END", grade);
-        if (selectionCount == 0) {
-            if (p2Open) {
-                System.out.println("Returning PHASE2 (no selection yet)");
-                return "PHASE2";
-            }
+        // PHASE2: 普通学生第一轮选题
+        if (!isDoubleInnovation && !hasAdvisor) {
+            String nodeCode = buildNodeCode("SELECTION_P2", grade);
+            boolean open = isNodeOpen(nodeCode, grade);
+            log.info("getCurrentPhase: PHASE2, nodeCode={}, grade={}, isOpen={}", nodeCode, grade, open);
+            return "PHASE2";
         }
 
-        // PHASE3: 提交过志愿但未被录取的学生补选
-        boolean p3Open = isPhaseWindowOpen("PHASE3_START", "PHASE3_END", grade);
-        if (selectionCount > 0) {
-            // 检查是否所有志愿都没有被录取（status != 1）
-            LambdaQueryWrapper<StudentSelection> checkW = new LambdaQueryWrapper<>();
-            checkW.eq(StudentSelection::getStudentId, studentId).eq(StudentSelection::getStatus, 1);
-            long confirmedCount = count(checkW);
-            System.out.println("PHASE3 selectionCount=" + selectionCount + ", confirmedCount=" + confirmedCount + ", window open: " + p3Open);
-            if (confirmedCount == 0 && p3Open) {
-                System.out.println("Returning PHASE3 (submitted but not confirmed)");
-                return "PHASE3";
-            }
-        }
-
-        // PHASE4: 手动分配阶段
-        boolean p4Open = isPhaseWindowOpen("PHASE4_START", "PHASE4_END", grade);
-        System.out.println("PHASE4 window open: " + p4Open);
-        if (p4Open) {
-            System.out.println("Returning PHASE4");
-            return "PHASE4";
-        }
-
-        // 默认：如果没有开放的时间窗口，返回最早可用的阶段
-        System.out.println("All windows closed, falling through...");
-        if (p1Open) return "PHASE1";
-        if (p2Open) return "PHASE2";
-        if (p3Open) return "PHASE3";
-        System.out.println("Default returning PHASE4");
         return "PHASE4";
     }
 
     /**
-     * 检查某个阶段的时间窗口是否开放
+     * 构建节点编码，兼容新旧格式：
+     *   旧格式：SELECTION_P1 / SELECTION_P2（无年级隔离）
+     *   新格式：SELECTION_P1_2021 / SELECTION_P2_2021（按年级隔离）
      */
-    private boolean isPhaseWindowOpen(String startCode, String endCode, String grade) {
-        // 使用isNodeOpen检查：status=1 AND 时间在时间范围内
-        return timeNodeService.isNodeOpen(startCode, grade) || timeNodeService.isNodeOpen(endCode, grade);
+    private String buildNodeCode(String baseCode, String grade) {
+        if (StrUtil.isBlank(grade)) {
+            return baseCode;
+        }
+        // 先尝试新格式（带年级后缀）
+        String codedWithGrade = baseCode + "_" + grade;
+        TimeNode node = timeNodeService.getByCodeAndGrade(codedWithGrade, grade);
+        if (node != null) {
+            return codedWithGrade;
+        }
+        // 降级到旧格式（不带年级）
+        return baseCode;
     }
 
     /**
-     * 检查学生是否可以选题
+     * 检查学生是否可以选题（身份 + 时间窗口双重判断）
      */
     @Override
     public boolean canSelect(Long studentId) {
-        String phase = getCurrentPhase(studentId);
-        return !"PHASE4".equals(phase);
+        SysUser student = sysUserMapper.selectById(studentId);
+        if (student == null) {
+            log.warn("canSelect: 学生不存在, studentId={}", studentId);
+            return false;
+        }
+
+        boolean isDoubleInnovation = student.getIsDoubleInnovation() != null && student.getIsDoubleInnovation() == 1;
+        boolean hasAdvisor = student.getAdvisorId() != null;
+        String grade = student.getGrade();
+
+        log.info("canSelect: studentId={}, grade={}, isDoubleInnovation={}, hasAdvisor={}",
+                studentId, grade, isDoubleInnovation, hasAdvisor);
+
+        String nodeCode;
+        if (isDoubleInnovation || hasAdvisor) {
+            nodeCode = buildNodeCode("SELECTION_P1", grade);
+        } else {
+            nodeCode = buildNodeCode("SELECTION_P2", grade);
+        }
+        boolean open = isNodeOpen(nodeCode, grade);
+        log.info("canSelect: nodeCode={}, grade={}, isOpen={}", nodeCode, grade, open);
+        return open;
+    }
+
+    /**
+     * 检查某个阶段的时间节点是否开放
+     */
+    private boolean isNodeOpen(String nodeCode, String grade) {
+        boolean result = timeNodeService.isNodeOpen(nodeCode, grade);
+        log.info("isNodeOpen: nodeCode={}, grade={}, result={}", nodeCode, grade, result);
+        return result;
     }
 
     private void saveOperationLog(Long userId, String userName, String type, String desc, String targetType, Long targetId) {

@@ -3,7 +3,7 @@
     <template #header>
       <div class="card-header">
         <span>提交课题申报</span>
-        <el-button type="primary" @click="handleReset" :disabled="!topicAllowed" :title="topicTip">{{ topicTip }}</el-button>
+        <el-button type="primary" @click="handleReset" :disabled="!topicAllowed">{{ topicAllowed ? '新建课题' : topicTip }}</el-button>
       </div>
     </template>
 

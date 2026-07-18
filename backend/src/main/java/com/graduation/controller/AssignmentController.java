@@ -4,11 +4,14 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.graduation.entity.MentorAssignment;
 import com.graduation.result.R;
 import com.graduation.service.MentorAssignmentService;
+import com.graduation.service.StudentSelectionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/assignment")
@@ -16,6 +19,7 @@ import java.util.List;
 public class AssignmentController {
 
     private final MentorAssignmentService assignmentService;
+    private final StudentSelectionService selectionService;
 
     @GetMapping("/my")
     @PreAuthorize("hasAnyAuthority('STUDENT','TEACHER')")
@@ -38,13 +42,34 @@ public class AssignmentController {
 
     @GetMapping("/page")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
-    public R<List<MentorAssignment>> page(@RequestParam(required = false) String grade,
-                                           @RequestParam(required = false) String phase) {
+    public R<List<Map<String, Object>>> page(@RequestParam(required = false) String grade,
+                                             @RequestParam(required = false) String phase) {
         LambdaQueryWrapper<MentorAssignment> wrapper = new LambdaQueryWrapper<>();
         if (grade != null && !grade.isEmpty()) wrapper.eq(MentorAssignment::getGrade, grade);
         if (phase != null && !phase.isEmpty()) wrapper.eq(MentorAssignment::getAssignmentPhase, phase);
         wrapper.orderByDesc(MentorAssignment::getId);
-        return R.ok(assignmentService.list(wrapper));
+        List<MentorAssignment> list = assignmentService.list(wrapper);
+
+        // 每条记录增加 currentPhase（实时判断）
+        return R.ok(list.stream().map(a -> {
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("id", a.getId());
+            map.put("studentId", a.getStudentId());
+            map.put("studentName", a.getStudentName());
+            map.put("studentNo", a.getStudentNo());
+            map.put("grade", a.getGrade());
+            map.put("topicId", a.getTopicId());
+            map.put("topicName", a.getTopicName());
+            map.put("teacherId", a.getTeacherId());
+            map.put("teacherName", a.getTeacherName());
+            map.put("assignmentPhase", a.getAssignmentPhase());
+            map.put("assignMethod", a.getAssignMethod());
+            map.put("status", a.getStatus());
+            map.put("isPublicized", a.getIsPublicized());
+            map.put("createTime", a.getCreateTime());
+            map.put("currentPhase", selectionService.getCurrentPhase(a.getStudentId()));
+            return map;
+        }).toList());
     }
 
     @PostMapping("/auto-assign")

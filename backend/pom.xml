@@ -56,12 +56,6 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- Knife4j (Swagger) -->
-        <dependency>
-            <groupId>com.github.xiaoymin</groupId>
-            <artifactId>knife4j-openapi3-jakarta-starter</artifactId>
-            <version>${knife4j.version}</version>
-        </dependency>
 
         <!-- Hutool -->
         <dependency>

@@ -28,7 +28,8 @@
       <el-table-column prop="grade" label="年级" width="80" />
       <el-table-column prop="topicName" label="课题" show-overflow-tooltip />
       <el-table-column prop="teacherName" label="导师" width="100" />
-      <el-table-column prop="assignmentPhase" label="阶段" width="100" />
+      <el-table-column prop="assignmentPhase" label="提交阶段" width="100" />
+      <el-table-column prop="currentPhase" label="当前阶段" width="100" />
       <el-table-column prop="status" label="状态" width="90">
         <template #default="{ row }">
           <el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag>
