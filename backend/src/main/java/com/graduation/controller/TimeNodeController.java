@@ -47,6 +47,14 @@ public class TimeNodeController {
     @PostMapping
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> save(@RequestBody com.graduation.entity.TimeNode node) {
+        try {
+            normalizeNewNode(node);
+        } catch (IllegalArgumentException e) {
+            return R.fail(e.getMessage());
+        }
+        if (timeNodeService.getByCode(node.getNodeCode()) != null) {
+            return R.fail("节点编号已存在");
+        }
         node.setStatus(1);
         return timeNodeService.save(node) ? R.ok() : R.fail();
     }
@@ -55,6 +63,27 @@ public class TimeNodeController {
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> update(@RequestBody com.graduation.entity.TimeNode node) {
         return timeNodeService.updateById(node) ? R.ok() : R.fail();
+    }
+
+    private void normalizeNewNode(com.graduation.entity.TimeNode node) {
+        String nodeType = node.getNodeName() == null ? "" : node.getNodeName().trim();
+        String targetGrade = node.getTargetGrade() == null ? "" : node.getTargetGrade().trim();
+
+        String nodeCode = switch (nodeType) {
+            case "第一阶段" -> "SELECTION_P1" + (targetGrade.isEmpty() ? "" : "_" + targetGrade);
+            case "第二阶段" -> "SELECTION_P2" + (targetGrade.isEmpty() ? "" : "_" + targetGrade);
+            case "第三阶段" -> "SELECTION_P3" + (targetGrade.isEmpty() ? "" : "_" + targetGrade);
+            case "第四阶段" -> "SELECTION_P4" + (targetGrade.isEmpty() ? "" : "_" + targetGrade);
+            case "双创立项申请" -> "DOUBLE";
+            case "公示" -> "PUBLICIZE";
+            case "课题申报" -> "TOPIC";
+            case "导师资格申报" -> "QUAL";
+            default -> throw new IllegalArgumentException("节点名称不合法");
+        };
+
+        node.setNodeCode(nodeCode);
+        node.setNodeName(targetGrade.isEmpty() ? nodeType : nodeType + "(" + targetGrade + "级)");
+        node.setTargetGrade(targetGrade.isEmpty() ? null : targetGrade);
     }
 
     @DeleteMapping("/{id}")

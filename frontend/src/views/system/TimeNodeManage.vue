@@ -39,11 +39,19 @@
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="550px" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
-        <el-form-item label="节点编码" prop="nodeCode">
-          <el-input v-model="formData.nodeCode" />
-        </el-form-item>
         <el-form-item label="节点名称" prop="nodeName">
-          <el-input v-model="formData.nodeName" />
+          <el-select v-if="!formData.id" v-model="formData.nodeName" placeholder="请选择节点名称" style="width: 100%;">
+            <el-option label="第一阶段" value="第一阶段" />
+            <el-option label="第二阶段" value="第二阶段" />
+            <el-option label="第三阶段" value="第三阶段" />
+            <el-option label="第四阶段" value="第四阶段" />
+            <el-option label="双创立项申请" value="双创立项申请" />
+            <el-option label="公示" value="公示" />
+            <el-option label="课题申报" value="课题申报" />
+            <el-option label="导师资格申报" value="导师资格申报" />
+          </el-select>
+          <el-input v-else v-model="formData.nodeName" disabled />
+          <div class="form-tip">最终节点名称会自动拼接适用年级，例如：第四阶段(2022级)</div>
         </el-form-item>
         <el-form-item label="开始时间" prop="startTime">
           <el-date-picker v-model="formData.startTime" type="datetime" style="width: 100%;" />
@@ -52,7 +60,7 @@
           <el-date-picker v-model="formData.endTime" type="datetime" style="width: 100%;" clearable />
         </el-form-item>
         <el-form-item label="适用年级">
-          <el-input v-model="formData.targetGrade" placeholder="留空表示全院" />
+          <el-input v-model="formData.targetGrade" placeholder="留空表示全院" :disabled="Boolean(formData.id)" />
         </el-form-item>
         <el-form-item label="适用范围">
           <el-select v-model="formData.scopeType" style="width: 100%;">
@@ -87,8 +95,7 @@ const formRef = ref(null)
 const formData = reactive({ id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: '', scopeType: 'ALL', description: '', status: 1 })
 
 const rules = {
-  nodeCode: [{ required: true, message: '请输入节点编码', trigger: 'blur' }],
-  nodeName: [{ required: true, message: '请输入节点名称', trigger: 'blur' }]
+  nodeName: [{ required: true, message: '请选择节点名称', trigger: 'change' }]
 }
 
 function formatTime(time) {
@@ -158,5 +165,11 @@ onMounted(loadData)
   align-items: center;
   font-weight: 600;
   font-size: 16px;
+}
+
+.form-tip {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 20px;
 }
 </style>
