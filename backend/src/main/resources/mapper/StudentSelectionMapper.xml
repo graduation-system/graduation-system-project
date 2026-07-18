@@ -33,4 +33,17 @@
     <select id="countByTeacherId" resultType="int">
         SELECT COUNT(*) FROM student_selection WHERE teacher_id = #{teacherId} AND status = 1
     </select>
+    <select id="countDistinctSelectedStudents" resultType="int">
+        SELECT COUNT(DISTINCT student_id) FROM student_selection WHERE topic_id IN
+        <foreach collection="topicIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND status = 1
+    </select>
+    <select id="countDistinctSelectedStudentsByMajor" resultType="int">
+        SELECT COUNT(DISTINCT student_id) FROM student_selection
+        WHERE student_id IN (
+            SELECT id FROM sys_user WHERE role_codes LIKE '%STUDENT%' AND org_id IN
+            <foreach collection="majorIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        )
+        AND status = 1
+    </select>
 </mapper>

@@ -76,7 +76,7 @@
             <el-button v-if="volunteerList.length > 1" type="danger" link size="small" @click="removeVolunteer(index)">删除</el-button>
           </div>
           <el-select v-model="selectedTopicId" placeholder="添加志愿课题" @change="addVolunteer" clearable style="width:100%;" :disabled="volunteerList.length >= 4 || !selectionAllowed">
-            <el-option v-for="t in availableTopics" :key="t.id" :label="`${t.topicName}（${t.teacherName}${t.isAdvisorTopic ? ' [本科导师]' : ''}）`" :value="t.id" />
+            <el-option v-for="t in filteredAvailableTopics" :key="t.id" :label="`${t.topicName}（${t.teacherName}${t.isAdvisorTopic ? ' [本科导师]' : ''}）`" :value="t.id" :disabled="isAlreadyVolunteer(t.id)" />
           </el-select>
           <div style="font-size: 12px; color: #909399;">已选 {{ volunteerList.length }}/4 个志愿</div>
         </div>
@@ -112,6 +112,14 @@ const selectionTip = ref('')
 const currentPhaseLabel = ref('')
 
 const advisorName = computed(() => userStore.advisorName || '')
+
+const filteredAvailableTopics = computed(() => {
+  return availableTopics.value.filter(t => !isAlreadyVolunteer(t.id))
+})
+
+function isAlreadyVolunteer(topicId) {
+  return volunteerList.value.some(v => v.id === topicId)
+}
 
 const searchForm = reactive({ majorId: null, type: '', keyword: '' })
 
@@ -159,6 +167,11 @@ function handleSelect(row) {
 
 function addVolunteer(topicId) {
   if (!topicId) return
+  if (isAlreadyVolunteer(topicId)) {
+    ElMessage.warning('该课题已选为志愿，请选择其他课题')
+    selectedTopicId.value = null
+    return
+  }
   const topic = tableData.value.find(t => t.id === topicId)
   if (topic) {
     volunteerList.value.push({ id: topic.id, topicName: topic.topicName })

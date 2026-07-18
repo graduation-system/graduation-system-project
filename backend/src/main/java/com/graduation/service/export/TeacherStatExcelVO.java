@@ -24,10 +24,10 @@ public class TeacherStatExcelVO {
     private Integer topicCount;
 
     @ColumnWidth(15)
-    @ExcelProperty("指导学生数")
+    @ExcelProperty("已选人数")
     private Integer studentCount;
 
     @ColumnWidth(15)
-    @ExcelProperty("名额使用率")
-    private String quotaRate;
+    @ExcelProperty("剩余名额")
+    private Integer remainingQuota;
 }

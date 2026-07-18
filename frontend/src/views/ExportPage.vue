@@ -72,7 +72,7 @@ const exportItems = [
   { key: 'topic', label: '课题申报汇总', desc: '课题编号、名称、教师、所属专业、类型', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] },
   { key: 'selection', label: '选题结果汇总', desc: '学号、姓名、年级、专业、课题、导师', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] },
   { key: 'assignment', label: '导师分配汇总', desc: '学号、姓名、专业、课题、导师、阶段', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] },
-  { key: 'teacher-statistics', label: '教师指导情况统计', desc: '教师姓名、工号、指导课题数、指导学生数', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] },
+  { key: 'teacher-statistics', label: '教师指导情况统计', desc: '教师姓名、工号、指导课题数、已选人数、剩余名额', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] },
   { key: 'dept-progress', label: '各系选题进度统计', desc: '系名称、专业、学生总数、已选题人数、完成率', roles: ['COLLEGE_ADMIN'] },
   { key: 'enterprise-topic', label: '校企协同课题统计', desc: '课题名称、教师、企业名称、学生、专业', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] },
   // 教师

@@ -296,10 +296,9 @@ public class ExportServiceImpl implements ExportService {
             selW.eq(StudentSelection::getTeacherId, teacher.getId()).eq(StudentSelection::getStatus, 1);
             int studentCount = selectionMapper.selectCount(selW).intValue();
 
-            // 通过课题数反推指导学生数（一个课题最多8人，但实际以选题为准）
-            int quotaRate = topicCount > 0 ? Math.min(studentCount, topicCount * 8) : 0;
+            // 剩余名额 = 课题数 × 8 - 已选人数
             int maxQuota = topicCount * 8;
-            String rateText = maxQuota > 0 ? String.format("%.0f%%", quotaRate * 100.0 / maxQuota) : "0%";
+            int remainingQuota = Math.max(0, maxQuota - studentCount);
 
             TeacherStatExcelVO vo = new TeacherStatExcelVO();
             vo.setIndex(i + 1);
@@ -307,7 +306,7 @@ public class ExportServiceImpl implements ExportService {
             vo.setTeacherNo(teacher.getUsername());
             vo.setTopicCount(topicCount);
             vo.setStudentCount(studentCount);
-            vo.setQuotaRate(rateText);
+            vo.setRemainingQuota(remainingQuota);
             excelData.add(vo);
         }
 
@@ -334,22 +333,24 @@ public class ExportServiceImpl implements ExportService {
         for (int i = 0; i < depts.size(); i++) {
             Organization dept = depts.get(i);
 
-            // 该系的学生总数
-            LambdaQueryWrapper<SysUser> studentW = new LambdaQueryWrapper<>();
-            studentW.like(SysUser::getRoleCodes, "STUDENT").eq(SysUser::getOrgId, dept.getId());
-            int totalStudents = userMapper.selectCount(studentW).intValue();
+            // 该系的学生总数（按专业归属系统计）
+            List<Long> majorIds = orgMapper.selectList(
+                    new LambdaQueryWrapper<Organization>()
+                            .eq(Organization::getParentId, dept.getId())
+                            .eq(Organization::getOrgType, "MAJOR")
+            ).stream().map(Organization::getId).toList();
 
-            // 已选题学生数（通过选题表status=1去重）
-            LambdaQueryWrapper<ProjectTopic> topicW = new LambdaQueryWrapper<>();
-            topicW.eq(ProjectTopic::getDeptId, dept.getId()).in(ProjectTopic::getStatus, 1, 3);
-            List<ProjectTopic> deptTopics = topicMapper.selectList(topicW);
-            List<Long> topicIds = deptTopics.stream().map(ProjectTopic::getId).toList();
+            int totalStudents = 0;
+            if (!majorIds.isEmpty()) {
+                LambdaQueryWrapper<SysUser> studentW = new LambdaQueryWrapper<>();
+                studentW.like(SysUser::getRoleCodes, "STUDENT").in(SysUser::getOrgId, majorIds);
+                totalStudents = userMapper.selectCount(studentW).intValue();
+            }
 
+            // 已选题学生数（该系学生中，有任意课题被录取的去重人数）
             int selectedStudents = 0;
-            if (!topicIds.isEmpty()) {
-                LambdaQueryWrapper<StudentSelection> selW = new LambdaQueryWrapper<>();
-                selW.in(StudentSelection::getTopicId, topicIds).eq(StudentSelection::getStatus, 1);
-                selectedStudents = selectionMapper.selectCount(selW).intValue();
+            if (!majorIds.isEmpty()) {
+                selectedStudents = selectionMapper.countDistinctSelectedStudentsByMajor(majorIds);
             }
 
             int unselected = Math.max(0, totalStudents - selectedStudents);
