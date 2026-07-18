@@ -81,10 +81,10 @@ import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { BarChart, PieChart } from 'echarts/charts'
-import { TitleComponent, TooltipComponent, LegendComponent, GridComponent, ToolboxComponent } from 'echarts/components'
+import { TitleComponent, TooltipComponent, LegendComponent, GridComponent, ToolboxComponent, DataZoomComponent } from 'echarts/components'
 import { getDashboardStats, getRecentSelections, getTopicSelection, getSelectionStatus, getTopicType, getDeptProgress } from '@/api/dashboard'
 
-use([CanvasRenderer, BarChart, PieChart, TitleComponent, TooltipComponent, LegendComponent, GridComponent, ToolboxComponent])
+use([CanvasRenderer, BarChart, PieChart, TitleComponent, TooltipComponent, LegendComponent, GridComponent, ToolboxComponent, DataZoomComponent])
 
 const stats = ref({})
 const recentData = ref([])
@@ -118,7 +118,8 @@ const barChartOption = computed(() => ({
   },
   yAxis: { type: 'value' },
   series: [{ type: 'bar', data: topicSelectionData.value.map(i => i.value), itemStyle: { color: '#409eff' } }],
-  grid: { left: 45, right: 25, bottom: 20, containLabel: true }
+  dataZoom: topicSelectionData.value.length > 7 ? [{ type: 'slider', xAxisIndex: 0, startValue: 0, endValue: 6, bottom: 5 }] : [],
+  grid: { left: 45, right: 25, bottom: topicSelectionData.value.length > 7 ? 45 : 20, containLabel: true }
 }))
 
 const pieChartOption = computed(() => ({
