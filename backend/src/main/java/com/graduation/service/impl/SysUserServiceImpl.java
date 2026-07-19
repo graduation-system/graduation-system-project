@@ -2,6 +2,7 @@ package com.graduation.service.impl;
 
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.graduation.entity.SysUser;
 import com.graduation.mapper.SysUserMapper;
@@ -31,9 +32,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     public boolean updateAdvisor(Long userId, Long advisorId) {
-        SysUser user = new SysUser();
-        user.setId(userId);
-        user.setAdvisorId(advisorId);
-        return updateById(user);
+        LambdaUpdateWrapper<SysUser> updateWrapper = new LambdaUpdateWrapper<>();
+        updateWrapper.eq(SysUser::getId, userId).set(SysUser::getAdvisorId, advisorId);
+        return update(updateWrapper);
     }
 }

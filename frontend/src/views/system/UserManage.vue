@@ -33,7 +33,7 @@
       <el-table-column prop="grade" label="年级" width="70" />
       <el-table-column label="本科导师" min-width="120">
         <template #default="{ row }">
-          <span v-if="row.advisorName">{{ row.advisorName }}</span>
+          <span v-if="row.advisorId">{{ row._advisorName || '-' }}</span>
           <span v-else style="color:#c0c4cc;">-</span>
         </template>
       </el-table-column>
@@ -154,8 +154,15 @@ async function loadTeachers() {
 async function loadData() {
   loading.value = true
   try {
+    await loadTeachers()
     const res = await getUserPage({ ...searchForm, ...pagination })
-    tableData.value = res.records || []
+    tableData.value = (res.records || []).map(u => {
+      if (u.advisorId) {
+        const advisor = teachers.value.find(t => t.id === u.advisorId)
+        return { ...u, _advisorName: advisor ? advisor.realName : '-' }
+      }
+      return { ...u, _advisorName: '' }
+    })
     pagination.total = res.total || 0
   } catch (e) { /* silent */ } finally { loading.value = false }
 }

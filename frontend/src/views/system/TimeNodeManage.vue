@@ -16,7 +16,6 @@
         </template>
       </el-table-column>
       <el-table-column prop="targetGrade" label="适用年级" width="100" />
-      <el-table-column prop="scopeType" label="范围" width="80" />
       <el-table-column prop="status" label="状态" width="80">
         <template #default="{ row }">
           <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
@@ -40,7 +39,7 @@
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="550px" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
         <el-form-item label="节点名称" prop="nodeName">
-          <el-select v-if="!formData.id" v-model="formData.nodeName" placeholder="请选择节点名称" style="width: 100%;">
+          <el-select v-if="!formData.id" v-model="formData.nodeName" placeholder="请选择节点名称" style="width: 100%;" @change="handleNodeNameChange">
             <el-option label="第一阶段" value="第一阶段" />
             <el-option label="第二阶段" value="第二阶段" />
             <el-option label="第三阶段" value="第三阶段" />
@@ -51,26 +50,19 @@
             <el-option label="导师资格申报" value="导师资格申报" />
           </el-select>
           <el-input v-else v-model="formData.nodeName" disabled />
-          <div class="form-tip">最终节点名称会自动拼接适用年级，例如：第四阶段(2022级)</div>
+          <div class="form-tip">最终节点编码会自动拼接适用年级，例如：SELECTION_P1_2022</div>
         </el-form-item>
         <el-form-item label="开始时间" prop="startTime">
-          <el-date-picker v-model="formData.startTime" type="datetime" style="width: 100%;" />
+          <el-date-picker v-model="formData.startTime" type="datetime" style="width: 100%;" value-format="YYYY-MM-DD HH:mm:ss" />
         </el-form-item>
         <el-form-item label="结束时间">
-          <el-date-picker v-model="formData.endTime" type="datetime" style="width: 100%;" clearable />
+          <el-date-picker v-model="formData.endTime" type="datetime" style="width: 100%;" clearable value-format="YYYY-MM-DD HH:mm:ss" />
         </el-form-item>
         <el-form-item label="适用年级">
           <el-input v-model="formData.targetGrade" placeholder="留空表示全院" :disabled="Boolean(formData.id)" />
         </el-form-item>
-        <el-form-item label="适用范围">
-          <el-select v-model="formData.scopeType" style="width: 100%;">
-            <el-option label="全院" value="ALL" />
-            <el-option label="指定系" value="DEPT" />
-            <el-option label="指定年级" value="GRADE" />
-          </el-select>
-        </el-form-item>
         <el-form-item label="说明">
-          <el-input v-model="formData.description" type="textarea" :rows="2" />
+          <el-input v-model="formData.description" type="textarea" :rows="2" readonly placeholder="自动生成，不可编辑" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -92,10 +84,29 @@ const dialogVisible = ref(false)
 const dialogTitle = ref('新增节点')
 const formRef = ref(null)
 
-const formData = reactive({ id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: '', scopeType: 'ALL', description: '', status: 1 })
+const formData = reactive({ id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: '', description: '', status: 1 })
+
+// 节点名称到说明的映射
+const DESCRIPTION_MAP = {
+  '第一阶段': '第一阶段:双创/有本科导师学生优先选题',
+  '第二阶段': '第二阶段:普通学生自主选题',
+  '第三阶段': '第三阶段:补选',
+  '第四阶段': '第四阶段:手动分配',
+  '双创立项申请': '双创立项申请时间窗口',
+  '公示': '选题结果公示时间窗口',
+  '课题申报': '课题申报时间窗口',
+  '导师资格申报': '导师资格申报时间窗口',
+}
+
+function autoFillDescription() {
+  if (DESCRIPTION_MAP[formData.nodeName]) {
+    formData.description = DESCRIPTION_MAP[formData.nodeName]
+  }
+}
 
 const rules = {
-  nodeName: [{ required: true, message: '请选择节点名称', trigger: 'change' }]
+  nodeName: [{ required: true, message: '请选择节点名称', trigger: 'change' }],
+  startTime: [{ required: true, message: '请选择开始时间', trigger: 'change' }],
 }
 
 function formatTime(time) {
@@ -115,7 +126,7 @@ async function loadData() {
 
 function handleAdd() {
   dialogTitle.value = '新增节点'
-  Object.assign(formData, { id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: '', scopeType: 'ALL', description: '', status: 1 })
+  Object.assign(formData, { id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: '', description: '', status: 1 })
   dialogVisible.value = true
 }
 
@@ -123,6 +134,10 @@ function handleEdit(row) {
   dialogTitle.value = '编辑节点'
   Object.assign(formData, { ...row })
   dialogVisible.value = true
+}
+
+function handleNodeNameChange() {
+  autoFillDescription()
 }
 
 async function handleSubmit() {

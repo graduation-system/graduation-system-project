@@ -17,8 +17,6 @@ public class TimeNode {
     private LocalDateTime startTime;
     private LocalDateTime endTime;
     private String targetGrade;
-    private String scopeType;
-    private String scopeIds;
     private Integer status;
     private String description;
     private LocalDateTime createTime;
