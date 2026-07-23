@@ -14,12 +14,16 @@
           <el-tag :type="statusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="附件" width="120">
+      <el-table-column label="附件" width="96">
         <template #default="{ row }">
-          <el-space v-if="row.attachmentPath">
-            <el-button type="primary" link @click="handlePreview(row.attachmentPath)">预览</el-button>
-            <el-button type="success" link @click="handleDownload(row)">下载</el-button>
-          </el-space>
+          <div v-if="row.attachmentPath" class="attachment-actions">
+            <el-tooltip content="预览" placement="top">
+              <el-button type="primary" :icon="View" circle @click="handlePreview(row.attachmentPath)" />
+            </el-tooltip>
+            <el-tooltip content="下载" placement="top">
+              <el-button type="success" :icon="Download" circle @click="handleDownload(row)" />
+            </el-tooltip>
+          </div>
           <span v-else style="color:#c0c4cc">无</span>
         </template>
       </el-table-column>
@@ -57,6 +61,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Download, View } from '@element-plus/icons-vue'
 import { getPendingDoubleInnovations, reviewDoubleInnovation } from '@/api/doubleInnovation'
 import FilePreviewDialog from '@/components/FilePreviewDialog.vue'
 import request from '@/api/request'
@@ -120,3 +125,16 @@ async function submitReview() {
 
 onMounted(loadData)
 </script>
+
+<style scoped lang="scss">
+.attachment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.attachment-actions :deep(.el-button) {
+  margin: 0;
+}
+</style>
