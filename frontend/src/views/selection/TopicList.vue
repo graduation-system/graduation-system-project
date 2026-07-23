@@ -147,7 +147,14 @@ async function checkSelectionAllowed() {
     const res = await getMyPhase()
     selectionAllowed.value = res.canSelect
     currentPhaseLabel.value = res.tip
-    selectionTip.value = res.tip
+    // 根据 reason 区分提示文案
+    if (res.reason === 'submitted') {
+      selectionTip.value = '您已完成志愿提交，当前不可再次选择'
+    } else if (res.reason === 'closed') {
+      selectionTip.value = '当前阶段时间窗口已关闭，暂无法选题'
+    } else {
+      selectionTip.value = res.tip || ''
+    }
   } catch (e) {
     selectionAllowed.value = true
     currentPhaseLabel.value = ''

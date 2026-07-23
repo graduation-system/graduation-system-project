@@ -59,4 +59,9 @@ public interface StudentSelectionService extends IService<StudentSelection> {
      * 检查学生是否可以选题（有开放阶段且未分配成功）
      */
     boolean canSelect(Long studentId);
+
+    /**
+     * 获取选题状态详情，包含锁定原因
+     */
+    String getCanSelectReason(Long studentId);
 }

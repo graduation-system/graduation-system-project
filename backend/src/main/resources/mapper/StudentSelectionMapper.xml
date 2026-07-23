@@ -33,6 +33,9 @@
     <select id="countByTeacherId" resultType="int">
         SELECT COUNT(*) FROM student_selection WHERE teacher_id = #{teacherId} AND status = 1
     </select>
+    <select id="countStudentAssigned" resultType="int">
+        SELECT COUNT(*) FROM student_selection WHERE student_id = #{studentId} AND status = 1
+    </select>
     <select id="countDistinctSelectedStudents" resultType="int">
         SELECT COUNT(DISTINCT student_id) FROM student_selection WHERE topic_id IN
         <foreach collection="topicIds" item="id" open="(" separator="," close=")">#{id}</foreach>

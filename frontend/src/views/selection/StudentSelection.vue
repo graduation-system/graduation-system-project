@@ -50,7 +50,11 @@ async function loadPhase() {
   try {
     const res = await getMyPhase()
     canSelect.value = res.data.canSelect
-    selectionTip.value = res.data.tip
+    if (res.data.reason === 'submitted') {
+      selectionTip.value = '您已完成志愿提交，当前不可再次选择'
+    } else {
+      selectionTip.value = res.data.tip || ''
+    }
   } catch (e) { /* silent */ }
 }
 

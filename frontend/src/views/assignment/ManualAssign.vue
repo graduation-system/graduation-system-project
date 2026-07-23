@@ -43,7 +43,7 @@
       </el-table-column>
       <el-table-column label="操作" width="100" fixed="right">
         <template #default="{ row }">
-          <el-button type="primary" link @click="handleAssign(row)" :disabled="row.status === 1 || row.status === 2">分配</el-button>
+          <el-button type="primary" link @click="handleAssign(row)">分配</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -112,8 +112,16 @@ const pagination = reactive({ current: 1, size: 10, total: 0 })
 
 const assignForm = reactive({ studentId: null, studentName: '', oldTopicId: null, topicId: null, teacherId: null, phase: 'PHASE4' })
 
-function statusType(s) { return { null: 'info', 0: 'warning', 1: '', 2: 'success', 3: 'primary' }[s] || 'info' }
-function statusText(s) { return { null: '未分配', 0: '待分配', 1: '已分配', 2: '已公示', 3: '已生效' }[s] || '未知' }
+function statusType(s) {
+  if (s === null || s === undefined || s === '' || s === 'null') return 'info'
+  const n = Number(s)
+  return { 0: 'info', 1: 'primary', 2: 'success', 3: 'success' }[n] || 'info'
+}
+function statusText(s) {
+  if (s === null || s === undefined || s === '' || s === 'null') return '未分配'
+  const n = Number(s)
+  return { 0: '待分配', 1: '已分配', 2: '已公示', 3: '已完成' }[n] || '未知'
+}
 
 async function loadData() {
   loading.value = true

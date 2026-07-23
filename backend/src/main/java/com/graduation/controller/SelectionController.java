@@ -81,11 +81,19 @@ public class SelectionController {
         SysUser user = sysUserService.getByUsername(auth.getName());
         String phase = selectionService.getCurrentPhase(user.getId());
         boolean canSelect = selectionService.canSelect(user.getId());
+        String reason = selectionService.getCanSelectReason(user.getId());
         Map<String, Object> result = new java.util.HashMap<>();
         result.put("phase", phase);
         result.put("canSelect", canSelect);
+        result.put("reason", reason);
         if (!canSelect) {
-            result.put("tip", "当前阶段（" + getPhaseLabel(phase) + "）时间窗口已关闭，暂无法选题");
+            if ("submitted".equals(reason)) {
+                result.put("tip", "您已完成志愿提交，当前不可再次选择");
+            } else if ("closed".equals(reason)) {
+                result.put("tip", "当前阶段（" + getPhaseLabel(phase) + "）时间窗口已关闭，暂无法选题");
+            } else {
+                result.put("tip", "当前无法选题，请联系管理员");
+            }
         } else {
             result.put("tip", "您的当前阶段：" + getPhaseLabel(phase));
         }
