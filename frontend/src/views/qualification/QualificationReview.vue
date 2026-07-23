@@ -19,12 +19,16 @@
       <el-table-column prop="researchDirection" label="研究方向" show-overflow-tooltip />
       <el-table-column prop="guidanceHistory" label="指导情况" show-overflow-tooltip />
       <el-table-column prop="researchAchievements" label="科研成果" show-overflow-tooltip />
-      <el-table-column label="附件" width="80">
+      <el-table-column label="附件" width="96">
         <template #default="{ row }">
-          <el-space v-if="row.attachmentPath">
-            <el-button type="primary" link @click="handlePreview(row.attachmentPath)">预览</el-button>
-            <el-button type="success" link @click="handleDownload(row)">下载</el-button>
-          </el-space>
+          <div v-if="row.attachmentPath" class="attachment-actions">
+            <el-tooltip content="预览" placement="top">
+              <el-button type="primary" :icon="View" circle @click="handlePreview(row.attachmentPath)" />
+            </el-tooltip>
+            <el-tooltip content="下载" placement="top">
+              <el-button type="success" :icon="Download" circle @click="handleDownload(row)" />
+            </el-tooltip>
+          </div>
           <span v-else style="color:#c0c4cc">无</span>
         </template>
       </el-table-column>
@@ -67,6 +71,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Download, View } from '@element-plus/icons-vue'
 import { getQualificationPage, reviewQualification } from '@/api/qualification'
 import FilePreviewDialog from '@/components/FilePreviewDialog.vue'
 import request from '@/api/request'
@@ -145,5 +150,16 @@ onMounted(loadData)
   align-items: center;
   font-weight: 600;
   font-size: 16px;
+}
+
+.attachment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.attachment-actions :deep(.el-button) {
+  margin: 0;
 }
 </style>
