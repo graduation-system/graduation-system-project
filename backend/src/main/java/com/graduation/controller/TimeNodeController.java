@@ -1,10 +1,12 @@
 package com.graduation.controller;
 
 import com.graduation.entity.SysUser;
+import com.graduation.entity.TimeNode;
 import com.graduation.result.R;
 import com.graduation.service.SysUserService;
 import com.graduation.service.TimeNodeService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -16,6 +18,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/time-node")
 @RequiredArgsConstructor
+@Slf4j
 public class TimeNodeController {
 
     private final TimeNodeService timeNodeService;
@@ -56,13 +59,15 @@ public class TimeNodeController {
             return R.fail("节点编号已存在");
         }
         node.setStatus(1);
-        return timeNodeService.save(node) ? R.ok() : R.fail();
+        timeNodeService.save(node);
+        return R.ok();
     }
 
     @PutMapping
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> update(@RequestBody com.graduation.entity.TimeNode node) {
-        return timeNodeService.updateById(node) ? R.ok() : R.fail();
+        timeNodeService.updateById(node);
+        return R.ok();
     }
 
     private void normalizeNewNode(com.graduation.entity.TimeNode node) {
@@ -89,7 +94,8 @@ public class TimeNodeController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> delete(@PathVariable Long id) {
-        return timeNodeService.removeById(id) ? R.ok() : R.fail();
+        timeNodeService.removeById(id);
+        return R.ok();
     }
 
     @GetMapping("/active/{code}")
@@ -110,28 +116,60 @@ public class TimeNodeController {
         SysUser user = sysUserService.getByUsername(auth.getName());
         String actualGrade = grade != null ? grade : (user != null ? user.getGrade() : null);
 
+        log.info("[check-action] action={}, authName={}, userGrade={}, actualGrade={}",
+                action, auth.getName(), user != null ? user.getGrade() : null, actualGrade);
+
+        // 先查出该用户所有匹配的节点，看数据库里到底存了什么
+        List<TimeNode> allNodes = timeNodeService.list();
+        log.info("[check-action] DB中所有节点:");
+        for (TimeNode n : allNodes) {
+            log.info("  nodeCode={}, nodeName={}, targetGrade={}, status={}, startTime={}, endTime={}",
+                    n.getNodeCode(), n.getNodeName(), n.getTargetGrade(), n.getStatus(), n.getStartTime(), n.getEndTime());
+        }
+
         switch (action) {
-            case "topic_submit":
-                result.put("allowed", timeNodeService.isNodeOpen("TOPIC_START", null));
+            case "topic_submit": {
+                boolean open = timeNodeService.isNodeOpen("TOPIC", null);
+                result.put("allowed", open);
+                log.info("[check-action] topic_submit -> isNodeOpen(TOPIC, null)={}", open);
                 break;
-            case "qual_submit":
-                result.put("allowed", timeNodeService.isNodeOpen("QUAL_START", null));
+            }
+            case "qual_submit": {
+                boolean open = timeNodeService.isNodeOpen("QUAL", null);
+                result.put("allowed", open);
+                log.info("[check-action] qual_submit -> isNodeOpen(QUAL, null)={}", open);
                 break;
-            case "selection_phase1":
-                result.put("allowed", timeNodeService.isNodeOpen("PHASE1_START", actualGrade));
+            }
+            case "selection_phase1": {
+                boolean open = timeNodeService.isNodeOpen("SELECTION_P1", actualGrade);
+                result.put("allowed", open);
+                log.info("[check-action] selection_phase1 -> isNodeOpen(SELECTION_P1, {})={}", actualGrade, open);
                 break;
-            case "selection_phase2":
-                result.put("allowed", timeNodeService.isNodeOpen("PHASE2_START", actualGrade));
+            }
+            case "selection_phase2": {
+                boolean open = timeNodeService.isNodeOpen("SELECTION_P2", actualGrade);
+                result.put("allowed", open);
+                log.info("[check-action] selection_phase2 -> isNodeOpen(SELECTION_P2, {})={}", actualGrade, open);
                 break;
-            case "selection_phase3":
-                result.put("allowed", timeNodeService.isNodeOpen("PHASE3_START", actualGrade));
+            }
+            case "selection_phase3": {
+                boolean open = timeNodeService.isNodeOpen("SELECTION_P3", actualGrade);
+                result.put("allowed", open);
+                log.info("[check-action] selection_phase3 -> isNodeOpen(SELECTION_P3, {})={}", actualGrade, open);
                 break;
-            case "selection_phase4":
-                result.put("allowed", timeNodeService.isNodeOpen("PHASE4_START", actualGrade));
+            }
+            case "selection_phase4": {
+                boolean open = timeNodeService.isNodeOpen("SELECTION_P4", actualGrade);
+                result.put("allowed", open);
+                log.info("[check-action] selection_phase4 -> isNodeOpen(SELECTION_P4, {})={}", actualGrade, open);
                 break;
-            case "double_apply":
-                result.put("allowed", timeNodeService.isNodeOpen("DOUBLE_START", actualGrade));
+            }
+            case "double_apply": {
+                boolean open = timeNodeService.isNodeOpen("DOUBLE", actualGrade);
+                result.put("allowed", open);
+                log.info("[check-action] double_apply -> isNodeOpen(DOUBLE, {})={}", actualGrade, open);
                 break;
+            }
             default:
                 result.put("allowed", false);
         }

@@ -19,9 +19,9 @@ public interface ProjectTopicService extends IService<ProjectTopic> {
     void reviewTopic(Long id, Integer status, String reason, Long reviewerId);
 
     /**
-     * 获取所有已审核通过的课题
+     * 获取所有已审核通过的课题（带 majorId/type/keyword 过滤）
      */
-    List<ProjectTopic> getApprovedTopics();
+    List<ProjectTopic> getAvailableTopics(Long majorId, String type, String keyword);
 
     /**
      * 根据教师ID查询课题列表
@@ -32,4 +32,9 @@ public interface ProjectTopicService extends IService<ProjectTopic> {
      * 统计教师的课题数量
      */
     int countByTeacher(Long teacherId);
+
+    /**
+     * 删除课题（仅待审核状态可删）
+     */
+    void deleteTopic(Long id, Long teacherId);
 }

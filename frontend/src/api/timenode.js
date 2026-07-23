@@ -27,3 +27,7 @@ export function deleteTimeNode(id) {
 export function checkActive(code, grade) {
   return request({ url: `/time-node/active/${code}`, method: 'get', params: grade ? { grade } : {} })
 }
+
+export function checkAction(action, grade) {
+  return request({ url: '/time-node/check-action', method: 'get', params: { action, ...(grade ? { grade } : {}) } })
+}

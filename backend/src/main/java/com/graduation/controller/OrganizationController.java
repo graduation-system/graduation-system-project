@@ -22,46 +22,41 @@ public class OrganizationController {
     @GetMapping("/tree")
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<List<Organization>> getTree() {
-        List<Organization> all = organizationService.list();
+        List<Organization> all = organizationService.getAllTree();
         return R.ok(all);
     }
 
     @GetMapping("/majors")
     @PreAuthorize("hasAnyAuthority('TEACHER','COLLEGE_ADMIN','DEPT_ADMIN','STUDENT')")
     public R<List<Organization>> getMajors() {
-        LambdaQueryWrapper<Organization> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Organization::getOrgType, "MAJOR");
-        wrapper.eq(Organization::getStatus, 1);
-        wrapper.orderByAsc(Organization::getSortOrder);
-        return R.ok(organizationService.list(wrapper));
+        return R.ok(organizationService.getMajors());
     }
 
     @GetMapping("/depts")
     @PreAuthorize("hasAnyAuthority('TEACHER','COLLEGE_ADMIN','DEPT_ADMIN')")
     public R<List<Organization>> getDepts() {
-        LambdaQueryWrapper<Organization> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Organization::getOrgType, "DEPT");
-        wrapper.eq(Organization::getStatus, 1);
-        wrapper.orderByAsc(Organization::getSortOrder);
-        return R.ok(organizationService.list(wrapper));
+        return R.ok(organizationService.getDepts());
     }
 
     @PostMapping
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> save(@RequestBody Organization org) {
         org.setStatus(1);
-        return organizationService.save(org) ? R.ok() : R.fail();
+        organizationService.save(org);
+        return R.ok();
     }
 
     @PutMapping
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> update(@RequestBody Organization org) {
-        return organizationService.updateById(org) ? R.ok() : R.fail();
+        organizationService.updateById(org);
+        return R.ok();
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> delete(@PathVariable Long id) {
-        return organizationService.removeById(id) ? R.ok() : R.fail();
+        organizationService.removeById(id);
+        return R.ok();
     }
 }

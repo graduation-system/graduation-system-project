@@ -1,13 +1,6 @@
 import request from './request'
 
 export function applyDoubleInnovation(data) {
-  if (data.attachmentPath) {
-    const fd = new FormData()
-    fd.append('reason', data.reason)
-    fd.append('achievements', data.achievements)
-    fd.append('attachmentPath', data.attachmentPath)
-    return request({ url: '/double-innovation/apply', method: 'post', data: fd, headers: { 'Content-Type': 'multipart/form-data' } })
-  }
   return request({ url: '/double-innovation/apply', method: 'post', data })
 }
 

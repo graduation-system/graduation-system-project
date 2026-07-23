@@ -132,7 +132,16 @@ function handleAdd() {
 
 function handleEdit(row) {
   dialogTitle.value = '编辑节点'
-  Object.assign(formData, { ...row })
+  Object.assign(formData, {
+    id: row.id,
+    nodeCode: row.nodeCode,
+    nodeName: row.nodeName,
+    startTime: row.startTime,
+    endTime: row.endTime,
+    targetGrade: row.targetGrade || '',
+    description: row.description,
+    status: row.status,
+  })
   dialogVisible.value = true
 }
 
@@ -149,13 +158,15 @@ async function handleSubmit() {
     ElMessage.success('操作成功')
     dialogVisible.value = false
     loadData()
-  } catch (e) { /* silent */ }
+  } catch (e) {
+    const msg = e?.response?.data?.msg || e?.response?.data?.message || e?.message || '操作失败'
+    ElMessage.error(msg)
+  }
 }
 
 async function toggleStatus(row) {
   try {
-    row.status = row.status === 1 ? 0 : 1
-    await updateTimeNode(row)
+    await updateTimeNode({ id: row.id, status: row.status === 1 ? 0 : 1 })
     ElMessage.success('操作成功')
     loadData()
   } catch (e) { /* silent */ }

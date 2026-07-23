@@ -1,7 +1,9 @@
 package com.graduation.service.impl;
 
 import cn.hutool.core.util.StrUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.graduation.config.CacheHelper;
 import com.graduation.dto.SelectionDTO;
 import com.graduation.dto.SelectionDTO.VolunteerDTO;
 import com.graduation.entity.*;
@@ -15,6 +17,7 @@ import com.graduation.service.StudentSelectionService;
 import com.graduation.service.TimeNodeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +36,7 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     private final SysUserMapper sysUserMapper;
     private final ProjectTopicMapper projectTopicMapper;
     private final TimeNodeService timeNodeService;
+    private final CacheHelper cacheHelper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -42,18 +46,15 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             throw new RuntimeException("学生用户不存在");
         }
 
-        // 自动判定学生当前阶段，不允许学生手动指定
         String currentPhase = getCurrentPhase(studentId);
         dto.setSelectionPhase(currentPhase);
 
-        // 第四阶段不允许学生选题
         if ("PHASE4".equals(currentPhase)) {
             throw new RuntimeException("您已进入第四阶段（手动分配阶段），请联系系管理员进行分配");
         }
 
-        // 校验当前阶段的时间窗口是否开放
         String phaseNum = currentPhase.replace("PHASE", "");
-        String phaseCode = buildNodeCode("SELECTION_" + phaseNum, student.getGrade());
+        String phaseCode = buildNodeCode("SELECTION_P" + phaseNum, student.getGrade());
         if (!isNodeOpen(phaseCode, student.getGrade())) {
             throw new RuntimeException("当前阶段已关闭，无法提交志愿");
         }
@@ -63,7 +64,6 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             throw new RuntimeException("至少选择一个志愿课题");
         }
 
-        // 去重并排序
         List<VolunteerDTO> sortedVolunteers = new ArrayList<>(volunteers);
         Collections.sort(sortedVolunteers, (a, b) -> a.getOrder() - b.getOrder());
 
@@ -90,17 +90,28 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             selection.setTeacherName(topic.getTeacherName());
             selection.setVolunteerOrder(vol.getOrder());
             selection.setSelectionPhase(currentPhase);
-            selection.setStatus(0); // 待确认
+            selection.setStatus(0);
             selections.add(selection);
         }
 
         saveBatch(selections);
+
+        // 清除该学生缓存 + 对应教师的 candidates 缓存（事务提交后执行）
+        cacheHelper.evictAfterCommit("mySelections", String.valueOf(studentId));
+        cacheHelper.evictAfterCommit("myPhase", "current_" + studentId);
+        cacheHelper.evictAfterCommit("myPhase", "can_" + studentId);
+        for (StudentSelection s : selections) {
+            if (s.getTeacherId() != null) {
+                cacheHelper.evictAfterCommit("candidates", String.valueOf(s.getTeacherId()));
+            }
+        }
 
         log.info("学生提交志愿选择, studentId={}, phase={}, count={}", studentId, currentPhase, selections.size());
         saveOperationLog(studentId, student.getRealName(), "志愿选择", "提交" + selections.size() + "个志愿选择(阶段:" + currentPhase + ")", "STUDENT_SELECTION", studentId);
     }
 
     @Override
+    @Cacheable(value = "mySelections", key = "#studentId")
     public List<StudentSelection> getByStudentId(Long studentId) {
         return baseMapper.selectByStudentId(studentId);
     }
@@ -134,8 +145,10 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             throw new RuntimeException("该教师已达到最大指导学生数量上限(8人)");
         }
 
-        selection.setStatus(1);
-        updateById(selection);
+        int updated = baseMapper.confirmStudent(studentSelectionId, teacherId);
+        if (updated == 0) {
+            throw new RuntimeException("该学生已被其他老师录取或状态已变更");
+        }
 
         MentorAssignment assignment = new MentorAssignment();
         assignment.setStudentId(selection.getStudentId());
@@ -151,6 +164,15 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         assignment.setStatus(1);
         assignment.setIsPublicized(0);
         assignmentMapper.insert(assignment);
+
+        // 只清该学生和该教师的缓存（事务提交后执行）
+        Long sid = selection.getStudentId();
+        cacheHelper.evictAfterCommit("mySelections", String.valueOf(sid));
+        cacheHelper.evictAfterCommit("myPhase", "current_" + sid);
+        cacheHelper.evictAfterCommit("myPhase", "can_" + sid);
+        cacheHelper.evictAfterCommit("candidates", String.valueOf(teacherId));
+        // 课题的已选人数变化，影响可用课题列表
+        cacheHelper.clearAfterCommit("availableTopics");
 
         log.info("教师确认录取学生, studentId={}, teacherId={}, topicId={}", selection.getStudentId(), teacherId, selection.getTopicId());
         saveOperationLog(teacherId, "教师", "确认录取", "确认录取学生: " + selection.getStudentName(), "STUDENT_SELECTION", selection.getId());
@@ -173,11 +195,21 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         selection.setStatus(2);
         updateById(selection);
 
+        // 只清该学生和该教师的缓存（事务提交后执行）
+        Long sid = selection.getStudentId();
+        cacheHelper.evictAfterCommit("mySelections", String.valueOf(sid));
+        cacheHelper.evictAfterCommit("myPhase", "current_" + sid);
+        cacheHelper.evictAfterCommit("myPhase", "can_" + sid);
+        cacheHelper.evictAfterCommit("candidates", String.valueOf(teacherId));
+        // 课题的已选人数变化，影响可用课题列表
+        cacheHelper.clearAfterCommit("availableTopics");
+
         log.info("教师拒绝学生, studentId={}, teacherId={}", selection.getStudentId(), teacherId);
         saveOperationLog(teacherId, "教师", "拒绝录取", "拒绝学生: " + selection.getStudentName(), "STUDENT_SELECTION", selection.getId());
     }
 
     @Override
+    @Cacheable(value = "candidates", key = "#teacherId")
     public List<StudentSelectionVO> getCandidatesByTeacherId(Long teacherId) {
         List<StudentSelectionVO> list = baseMapper.selectByTeacherIdVO(teacherId);
         for (StudentSelectionVO vo : list) {
@@ -186,14 +218,8 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         return list;
     }
 
-    /**
-     * 获取学生当前应处的阶段（只看身份，不看时间窗口）
-     *   PHASE1: 双创学生 OR 有本科导师的学生
-     *   PHASE2: 普通学生（非双创、无导师）
-     *   PHASE3: 提交过志愿但未被录取的学生补选
-     *   PHASE4: 手动分配阶段
-     */
     @Override
+    @Cacheable(value = "myPhase", key = "'current_' + #studentId")
     public String getCurrentPhase(Long studentId) {
         SysUser student = sysUserMapper.selectById(studentId);
         if (student == null) {
@@ -208,7 +234,6 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         log.info("getCurrentPhase: studentId={}, grade={}, isDoubleInnovation={}, hasAdvisor={}",
                 studentId, grade, isDoubleInnovation, hasAdvisor);
 
-        // PHASE1: 双创学生 OR 有本科导师的学生
         if (isDoubleInnovation || hasAdvisor) {
             String nodeCode = buildNodeCode("SELECTION_P1", grade);
             boolean open = isNodeOpen(nodeCode, grade);
@@ -216,7 +241,6 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             return "PHASE1";
         }
 
-        // PHASE2: 普通学生第一轮选题
         if (!isDoubleInnovation && !hasAdvisor) {
             String nodeCode = buildNodeCode("SELECTION_P2", grade);
             boolean open = isNodeOpen(nodeCode, grade);
@@ -227,29 +251,20 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         return "PHASE4";
     }
 
-    /**
-     * 构建节点编码，兼容新旧格式：
-     *   旧格式：SELECTION_P1 / SELECTION_P2（无年级隔离）
-     *   新格式：SELECTION_P1_2021 / SELECTION_P2_2021（按年级隔离）
-     */
     private String buildNodeCode(String baseCode, String grade) {
         if (StrUtil.isBlank(grade)) {
             return baseCode;
         }
-        // 先尝试新格式（带年级后缀）
         String codedWithGrade = baseCode + "_" + grade;
         TimeNode node = timeNodeService.getByCodeAndGrade(codedWithGrade, grade);
         if (node != null) {
             return codedWithGrade;
         }
-        // 降级到旧格式（不带年级）
         return baseCode;
     }
 
-    /**
-     * 检查学生是否可以选题（身份 + 时间窗口双重判断）
-     */
     @Override
+    @Cacheable(value = "myPhase", key = "'can_' + #studentId")
     public boolean canSelect(Long studentId) {
         SysUser student = sysUserMapper.selectById(studentId);
         if (student == null) {
@@ -275,9 +290,6 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         return open;
     }
 
-    /**
-     * 检查某个阶段的时间节点是否开放
-     */
     private boolean isNodeOpen(String nodeCode, String grade) {
         boolean result = timeNodeService.isNodeOpen(nodeCode, grade);
         log.info("isNodeOpen: nodeCode={}, grade={}, result={}", nodeCode, grade, result);

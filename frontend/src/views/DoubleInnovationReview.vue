@@ -1,4 +1,5 @@
 <template>
+<div>
   <el-card shadow="never">
     <template #header><span>双创立项审核</span></template>
 
@@ -11,6 +12,15 @@
       <el-table-column prop="status" label="状态" width="100">
         <template #default="{ row }">
           <el-tag :type="statusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="附件" width="120">
+        <template #default="{ row }">
+          <el-space v-if="row.attachmentPath">
+            <el-button type="primary" link @click="handlePreview(row.attachmentPath)">预览</el-button>
+            <el-button type="success" link @click="handleDownload(row)">下载</el-button>
+          </el-space>
+          <span v-else style="color:#c0c4cc">无</span>
         </template>
       </el-table-column>
       <el-table-column label="操作" width="160" fixed="right">
@@ -39,16 +49,23 @@
       <el-button type="primary" @click="submitReview">确定</el-button>
     </template>
   </el-dialog>
+
+  <FilePreviewDialog v-model="previewVisible" :file-path="previewFilePath" />
+</div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getPendingDoubleInnovations, reviewDoubleInnovation } from '@/api/doubleInnovation'
+import FilePreviewDialog from '@/components/FilePreviewDialog.vue'
+import request from '@/api/request'
 
 const loading = ref(false)
 const tableData = ref([])
 const reviewVisible = ref(false)
+const previewVisible = ref(false)
+const previewFilePath = ref('')
 const reviewForm = ref({ id: null, status: 1, reason: '' })
 
 function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger' }[s] || 'info' }
@@ -63,6 +80,29 @@ async function loadData() {
 function handleReview(row, status) {
   reviewForm.value = { id: row.id, status, reason: '' }
   reviewVisible.value = true
+}
+
+function handlePreview(path) {
+  if (!path) return
+  previewFilePath.value = path
+  previewVisible.value = true
+}
+
+function handleDownload(row) {
+  request({
+    url: row.attachmentPath,
+    method: 'get',
+    responseType: 'blob'
+  }).then(res => {
+    const url = URL.createObjectURL(new Blob([res]))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = row.attachmentPath.split('/').pop() || '附件'
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  })
 }
 
 async function submitReview() {

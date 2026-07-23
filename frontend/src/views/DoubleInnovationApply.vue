@@ -46,7 +46,7 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { applyDoubleInnovation, getMyDoubleInnovation } from '@/api/doubleInnovation'
 import request from '@/api/request'
-import { checkActive } from '@/api/timenode'
+import { checkAction } from '@/api/timenode'
 
 const formRef = ref(null)
 const submitting = ref(false)
@@ -114,8 +114,8 @@ async function checkStatus() {
 
 async function checkTimeNode() {
   try {
-    const active = await checkActive('DOUBLE_START')
-    if (!active) {
+    const res = await checkAction('double_apply')
+    if (!res.allowed) {
       doubleAllowed.value = false
       doubleTip.value = '双创立项申请尚未开放'
     }

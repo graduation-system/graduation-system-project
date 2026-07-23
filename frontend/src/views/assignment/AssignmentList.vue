@@ -7,6 +7,24 @@
       </div>
     </template>
 
+    <el-form :inline="true" class="search-form">
+      <el-form-item label="学生姓名">
+        <el-input v-model="searchForm.studentName" placeholder="请输入学生姓名" clearable style="width: 160px;" @keyup.enter="loadData" />
+      </el-form-item>
+      <el-form-item label="学号">
+        <el-input v-model="searchForm.studentNo" placeholder="请输入学号" clearable style="width: 160px;" @keyup.enter="loadData" />
+      </el-form-item>
+      <el-form-item label="年级">
+        <el-select v-model="searchForm.grade" placeholder="全部年级" clearable style="width: 120px;">
+          <el-option label="2021" value="2021" />
+          <el-option label="2022" value="2022" />
+        </el-select>
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" @click="loadData">查询</el-button>
+      </el-form-item>
+    </el-form>
+
     <el-table :data="tableData" stripe border v-loading="loading">
       <el-table-column prop="studentNo" label="学号" width="120" />
       <el-table-column prop="studentName" label="学生" width="100" />
@@ -29,16 +47,32 @@
         <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
       </el-table-column>
     </el-table>
+
+    <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
+      <el-pagination
+        :current-page="pagination.current"
+        :page-size="pagination.size"
+        :total="pagination.total"
+        :page-sizes="[10, 20, 50]"
+        layout="total, sizes, prev, pager, next, jumper"
+        @size-change="onSizeChange"
+        @current-change="onPageChange"
+      />
+    </div>
   </el-card>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getAssignmentPage, publicize } from '@/api/assignment'
 
 const loading = ref(false)
 const tableData = ref([])
+
+const searchForm = reactive({ grade: '', studentName: '', studentNo: '' })
+
+const pagination = reactive({ current: 1, size: 10, total: 0 })
 
 function statusType(s) { return { 0: 'warning', 1: '', 2: 'success', 3: 'primary' }[s] || 'info' }
 function statusText(s) { return { 0: '待分配', 1: '已分配', 2: '已公示', 3: '已生效' }[s] || '未知' }
@@ -53,8 +87,25 @@ function formatTime(time) {
 
 async function loadData() {
   loading.value = true
-  try { tableData.value = await getAssignmentPage({}) } catch (e) { /* silent */ }
-  finally { loading.value = false }
+  try {
+    const params = { current: pagination.current, size: pagination.size }
+    if (searchForm.grade) params.grade = searchForm.grade
+    if (searchForm.studentName) params.studentName = searchForm.studentName
+    if (searchForm.studentNo) params.studentNo = searchForm.studentNo
+    const res = await getAssignmentPage(params)
+    tableData.value = res.records || []
+    pagination.total = res.total || 0
+  } catch (e) { /* silent */ } finally { loading.value = false }
+}
+
+function onSizeChange() {
+  pagination.current = 1
+  loadData()
+}
+
+function onPageChange(val) {
+  pagination.current = val
+  loadData()
 }
 
 async function handlePublicize() {

@@ -7,3 +7,10 @@ export function login(data) {
 export function getUserInfo() {
   return request({ url: '/auth/info', method: 'get' })
 }
+
+/**
+ * CAS 相关接口
+ */
+export function getCasLogoutUrl() {
+  return request({ url: '/auth/cas-logout-url', method: 'get' })
+}

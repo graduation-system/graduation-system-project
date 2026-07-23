@@ -11,12 +11,33 @@ spring:
     url: jdbc:mysql://localhost:3306/graduation_system?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
     username: root
     password: yufan
+    hikari:
+      minimum-idle: 10
+      maximum-pool-size: 30
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      connection-timeout: 5000
+      connection-test-query: SELECT 1
+  data:
+    redis:
+      host: 192.168.191.131
+      port: 6379
+      password:
+      database: 0
+      timeout: 5000ms
+      lettuce:
+        pool:
+          max-active: 50
+          max-idle: 20
+          min-idle: 10
+          max-wait: 3000ms   # 3秒拿不到连接就报错，而不是卡死
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
     serialization:
       write-dates-as-timestamps: false
-
+    deserialization:
+      fail-on-unknown-properties: false
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
   type-aliases-package: com.graduation.entity
@@ -36,6 +57,10 @@ jwt:
   expiration: 86400000
   header: Authorization
   prefix: Bearer
+
+# CAS
+cas:
+  base-path: https://mycas.hut.edu.cn/cas
 
 # Knife4j
 knife4j:

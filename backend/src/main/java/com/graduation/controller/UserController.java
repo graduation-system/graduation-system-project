@@ -81,15 +81,7 @@ public class UserController {
     @GetMapping("/list")
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN','DEPT_ADMIN')")
     public R<List<SysUser>> list(@RequestParam(required = false) String roleType) {
-        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(SysUser::getStatus, 1);
-        if ("TEACHER".equals(roleType)) {
-            wrapper.and(w -> w.like(SysUser::getRoleCodes, "TEACHER"));
-        } else if ("STUDENT".equals(roleType)) {
-            wrapper.and(w -> w.like(SysUser::getRoleCodes, "STUDENT"));
-        }
-        wrapper.orderByAsc(SysUser::getId);
-        return R.ok(userService.list(wrapper));
+        return R.ok(userService.listByRole(roleType));
     }
 
     @PutMapping("/advisor")

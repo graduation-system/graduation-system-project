@@ -15,7 +15,7 @@ public interface MentorAssignmentService extends IService<MentorAssignment> {
     /**
      * 手动分配导师
      */
-    void manualAssign(Long studentId, Long topicId, Long teacherId, String phase);
+    void manualAssign(Long studentId, Long oldTopicId, Long topicId, Long teacherId, String phase);
 
     /**
      * 根据教师ID查询分配记录
@@ -26,4 +26,9 @@ public interface MentorAssignmentService extends IService<MentorAssignment> {
      * 根据学生ID查询分配记录
      */
     List<MentorAssignment> getByStudentId(Long studentId);
+
+    /**
+     * 批量公示后清除缓存
+     */
+    boolean publicizeBatch(List<MentorAssignment> list);
 }

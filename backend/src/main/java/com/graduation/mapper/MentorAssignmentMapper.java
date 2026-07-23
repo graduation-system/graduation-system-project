@@ -6,10 +6,15 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
+import java.util.Map;
 
 @Mapper
 public interface MentorAssignmentMapper extends BaseMapper<MentorAssignment> {
     List<MentorAssignment> selectByTeacherId(@Param("teacherId") Long teacherId);
     List<MentorAssignment> selectByStudentId(@Param("studentId") Long studentId);
     int countByTeacherId(@Param("teacherId") Long teacherId);
+
+    List<Map<String, Object>> selectAssignmentPage(@Param("grade") String grade,
+                              @Param("phase") String phase, @Param("studentName") String studentName,
+                              @Param("studentNo") String studentNo);
 }

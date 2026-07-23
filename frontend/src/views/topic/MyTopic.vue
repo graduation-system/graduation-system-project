@@ -32,6 +32,7 @@
           <el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag>
         </template>
       </el-table-column>
+      <el-table-column prop="rejectReason" label="驳回原因" show-overflow-tooltip />
       <el-table-column prop="selectedCount" label="已选人数" width="90" />
       <el-table-column label="操作" width="180" fixed="right">
         <template #default="{ row }">
@@ -50,8 +51,8 @@
         <el-input v-model="formData.topicName" />
       </el-form-item>
       <el-form-item label="所属专业" prop="majorId">
-        <el-select v-model="formData.majorId" placeholder="请选择" style="width: 100%;">
-          <el-option v-for="item in majors" :key="item.id" :label="item.name" :value="item.id" />
+        <el-select v-model="formData.majorId" placeholder="请选择" style="width: 100%;" @change="handleMajorChange">
+          <el-option v-for="item in qualifiedMajors" :key="item.id" :label="item.name" :value="item.id" />
         </el-select>
       </el-form-item>
       <el-form-item label="面向专业">
@@ -101,12 +102,14 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getMajors } from '@/api/org'
-import { getMyTopics, submitTopic } from '@/api/topic'
-import { checkActive } from '@/api/timenode'
+import { getMyTopics, submitTopic, deleteTopic } from '@/api/topic'
+import { checkAction } from '@/api/timenode'
+import { getMyQualifications } from '@/api/qualification'
 
 const loading = ref(false)
 const tableData = ref([])
 const majors = ref([])
+const qualifiedMajors = ref([])
 const dialogVisible = ref(false)
 const dialogTitle = ref('新建课题')
 const formRef = ref(null)
@@ -114,7 +117,7 @@ const topicAllowed = ref(true)
 const topicTip = ref('')
 
 const formData = reactive({
-  id: null, topicName: '', majorId: null, targetMajorIds: [],
+  id: null, topicName: '', majorId: null, majorName: '', targetMajorIds: [],
   topicType: 'APPLICATION', isEnterprise: false, enterpriseName: '',
   abstractContent: '', techRoute: '', expectedResult: '', difficultyLevel: 'B'
 })
@@ -134,8 +137,8 @@ function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过', 3
 
 async function checkTimeNode() {
   try {
-    const active = await checkActive('TOPIC_START')
-    if (!active) {
+    const res = await checkAction('topic_submit')
+    if (!res.allowed) {
       topicAllowed.value = false
       topicTip.value = '课题申报尚未开放'
     } else {
@@ -157,19 +160,42 @@ async function loadMajors() {
   try { majors.value = await getMajors() } catch (e) { /* silent */ }
 }
 
+async function loadQualifiedMajors() {
+  try {
+    const quals = await getMyQualifications()
+    const approvedSet = new Set()
+    for (const q of quals || []) {
+      if (q.status === 1 && q.majorId) approvedSet.add(q.majorId)
+    }
+    qualifiedMajors.value = majors.value.filter(m => approvedSet.has(m.id))
+  } catch (e) { /* silent */ }
+}
+
+// 确保 majors 加载完后才过滤 qualifiedMajors
+async function loadAllData() {
+  await Promise.all([loadData(), loadMajors()])
+  await loadQualifiedMajors()
+  await checkTimeNode()
+}
+
 function handleReset() {
   if (!topicAllowed.value) {
     ElMessage.warning(topicTip.value)
     return
   }
   dialogTitle.value = '新建课题'
-  Object.assign(formData, { id: null, topicName: '', majorId: null, targetMajorIds: [], topicType: 'APPLICATION', isEnterprise: false, enterpriseName: '', abstractContent: '', techRoute: '', expectedResult: '', difficultyLevel: 'B' })
+  Object.assign(formData, { id: null, topicName: '', majorId: null, majorName: '', targetMajorIds: [], topicType: 'APPLICATION', isEnterprise: false, enterpriseName: '', abstractContent: '', techRoute: '', expectedResult: '', difficultyLevel: 'B' })
   dialogVisible.value = true
+}
+
+function handleMajorChange() {
+  const major = qualifiedMajors.value.find(m => m.id === formData.majorId)
+  formData.majorName = major ? major.name : ''
 }
 
 function handleDetail(row) {
   Object.assign(formData, {
-    id: row.id, topicName: row.topicName, majorId: row.majorId,
+    id: row.id, topicName: row.topicName, majorId: row.majorId, majorName: row.majorName,
     targetMajorIds: (row.targetMajorIds || '').split(',').filter(Boolean).map(Number),
     topicType: row.topicType, isEnterprise: row.isEnterprise === 1,
     enterpriseName: row.enterpriseName || '', abstractContent: row.abstractContent,
@@ -188,6 +214,7 @@ async function handleSubmit() {
     return
   }
   formData.targetMajorIds = formData.targetMajorIds.join(',')
+  formData.isEnterprise = formData.isEnterprise ? 1 : 0
   try {
     await submitTopic(formData)
     ElMessage.success('提交成功')
@@ -198,9 +225,14 @@ async function handleSubmit() {
 
 async function handleDelete(row) {
   await ElMessageBox.confirm(`确定删除课题 "${row.topicName}" 吗？`, '提示', { type: 'warning' })
+  try {
+    await deleteTopic(row.id)
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e) { /* silent */ }
 }
 
-onMounted(() => { loadData(); loadMajors(); checkTimeNode() })
+onMounted(loadAllData)
 </script>
 
 <style scoped lang="scss">

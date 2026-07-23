@@ -13,15 +13,6 @@ export function getQualificationList(params) {
 }
 
 export function submitQualification(data) {
-  if (data.attachmentPath) {
-    const fd = new FormData()
-    fd.append('majorId', data.majorId)
-    fd.append('researchDirection', data.researchDirection)
-    fd.append('guidanceHistory', data.guidanceHistory)
-    fd.append('researchAchievements', data.researchAchievements)
-    fd.append('attachmentPath', data.attachmentPath)
-    return request({ url: '/qualification/submit', method: 'post', data: fd, headers: { 'Content-Type': 'multipart/form-data' } })
-  }
   return request({ url: '/qualification/submit', method: 'post', data })
 }
 

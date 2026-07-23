@@ -78,6 +78,8 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
+import { getCasLogoutUrl } from '@/api/auth'
+import { ElMessageBox } from 'element-plus'
 import { Reading, HomeFilled, Setting, UserFilled, User, DocumentChecked, Calendar, Document, List, EditPen, Upload, Plus, Files, Select, Search, Download, Fold, Expand } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -137,8 +139,30 @@ const menuList = computed(() => {
   return menus
 })
 
-function handleCommand(command) {
+async function handleCommand(command) {
   if (command === 'logout') {
+    try {
+      await ElMessageBox.confirm('确定要退出登录吗？', '提示', {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning',
+      })
+    } catch {
+      return // 用户取消
+    }
+    if (userStore.token) {
+      try {
+        const res = await getCasLogoutUrl()
+        // 如果有 CAS 注销 URL，执行单点注销
+        if (res && res.code === 200 && res.data) {
+          userStore.logout()
+          window.location.href = res.data
+          return
+        }
+      } catch {
+        // CAS 注销失败，仍执行本地注销
+      }
+    }
     userStore.logout()
     router.push('/login')
   }

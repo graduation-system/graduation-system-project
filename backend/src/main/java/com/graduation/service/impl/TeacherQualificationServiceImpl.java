@@ -33,20 +33,11 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
     @Transactional(rollbackFor = Exception.class)
     public void submitQualification(QualificationDTO dto, Long teacherId) {
         // 时间校验：导师资格申报阶段
-        checkTimeNode("QUAL_START", "QUAL_END", null, "导师资格申报");
+        checkTimeNode("QUAL", null, "导师资格申报");
 
         SysUser teacher = sysUserMapper.selectById(teacherId);
         if (teacher == null) {
             throw new RuntimeException("教师用户不存在");
-        }
-
-        // 检查是否已有待审或已通过记录
-        LambdaQueryWrapper<TeacherQualification> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(TeacherQualification::getTeacherId, teacherId);
-        wrapper.in(TeacherQualification::getStatus, 0, 1);
-        TeacherQualification existing = getOne(wrapper);
-        if (existing != null) {
-            throw new RuntimeException("您已有待审核或已通过的资格申请，请勿重复提交");
         }
 
         TeacherQualification qualification = new TeacherQualification();
@@ -54,7 +45,7 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
         qualification.setTeacherName(teacher.getRealName());
         qualification.setTeacherNo(teacher.getUsername());
         qualification.setMajorId(dto.getMajorId());
-        qualification.setMajorName("");
+        qualification.setMajorName(dto.getMajorName() != null ? dto.getMajorName() : "");
         qualification.setAcademicYear(getCurrentAcademicYear());
         qualification.setResearchDirection(dto.getResearchDirection());
         qualification.setGuidanceHistory(dto.getGuidanceHistory());
@@ -103,30 +94,20 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
                 .anyMatch(q -> q.getStatus() == 1 && majorId != null && q.getMajorId().equals(majorId));
     }
 
-    private void checkTimeNode(String startCode, String endCode, String grade, String actionName) {
-        if (!timeNodeService.isNodeOpen(startCode, grade)) {
-            LocalDateTime startTime = getStartTime(startCode, grade);
-            if (startTime != null && LocalDateTime.now().isBefore(startTime)) {
-                throw new RuntimeException(actionName + "尚未开始，预计" + startTime.toLocalDate() + "开放");
+    private void checkTimeNode(String nodeCode, String grade, String actionName) {
+        if (!timeNodeService.isNodeOpen(nodeCode, grade)) {
+            LocalDateTime now = LocalDateTime.now();
+            var node = timeNodeService.getByCodeAndGrade(nodeCode, grade);
+            if (node != null) {
+                if (now.isBefore(node.getStartTime())) {
+                    throw new RuntimeException(actionName + "尚未开始，预计" + node.getStartTime().toLocalDate() + "开放");
+                }
+                if (node.getEndTime() != null && now.isAfter(node.getEndTime())) {
+                    throw new RuntimeException(actionName + "已截止");
+                }
             }
             throw new RuntimeException(actionName + "尚未开放");
         }
-        if (!timeNodeService.isNodeOpen(endCode, grade)) {
-            LocalDateTime endTime = getEndTime(endCode, grade);
-            if (endTime != null && LocalDateTime.now().isAfter(endTime)) {
-                throw new RuntimeException(actionName + "已截止");
-            }
-        }
-    }
-
-    private LocalDateTime getStartTime(String nodeCode, String grade) {
-        var node = timeNodeService.getByCodeAndGrade(nodeCode, grade);
-        return node != null ? node.getStartTime() : null;
-    }
-
-    private LocalDateTime getEndTime(String nodeCode, String grade) {
-        var node = timeNodeService.getByCodeAndGrade(nodeCode, grade);
-        return node != null ? node.getEndTime() : null;
     }
 
     private String getCurrentAcademicYear() {

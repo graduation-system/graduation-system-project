@@ -23,3 +23,7 @@ export function submitTopic(data) {
 export function reviewTopic(id, status, reason) {
   return request({ url: `/topic/review/${id}/${status}`, method: 'post', params: reason ? { reason } : {} })
 }
+
+export function deleteTopic(id) {
+  return request({ url: `/topic/${id}`, method: 'delete' })
+}

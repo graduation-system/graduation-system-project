@@ -68,7 +68,9 @@ async function handleConfirm(row) {
     await confirmStudent(row.id)
     ElMessage.success('确认录取成功')
     loadData()
-  } catch (e) { /* silent */ }
+  } catch (e) {
+    // 错误消息由 request.js 拦截器统一处理，这里不再重复弹出
+  }
 }
 
 async function handleReject(row) {
@@ -76,7 +78,9 @@ async function handleReject(row) {
     await rejectStudent(row.id)
     ElMessage.success('已拒绝')
     loadData()
-  } catch (e) { /* silent */ }
+  } catch (e) {
+    // 错误消息由 request.js 拦截器统一处理，这里不再重复弹出
+  }
 }
 
 onMounted(loadData)

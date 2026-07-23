@@ -3,13 +3,16 @@ package com.graduation.service.impl;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.graduation.config.CacheHelper;
 import com.graduation.entity.TimeNode;
 import com.graduation.mapper.TimeNodeMapper;
 import com.graduation.service.TimeNodeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
+import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -18,7 +21,10 @@ import java.util.List;
 @Service
 public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> implements TimeNodeService {
 
+    private final CacheHelper cacheHelper;
+
     @Override
+    @Cacheable(value = "timeNode", key = "'code_' + #code", unless = "#result == null")
     public TimeNode getByCode(String code) {
         LambdaQueryWrapper<TimeNode> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(TimeNode::getNodeCode, code);
@@ -28,20 +34,24 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
     }
 
     @Override
+    @Cacheable(value = "timeNode", key = "'code_grade_' + #code + '_' + (#grade != null ? #grade : 'null')", unless = "#result == null")
     public TimeNode getByCodeAndGrade(String code, String grade) {
         LambdaQueryWrapper<TimeNode> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(TimeNode::getNodeCode, code);
         if (StrUtil.isNotBlank(grade)) {
-            wrapper.eq(TimeNode::getTargetGrade, grade);
+            wrapper.and(w -> w.eq(TimeNode::getTargetGrade, grade).or().isNull(TimeNode::getTargetGrade));
         }
         TimeNode node = getOne(wrapper);
-        log.info("查询时间节点(code={}, grade={}), result={}, sql: node_code='{}' AND {}",
-                code, grade, node != null ? node.getId() : "null",
-                code, StrUtil.isNotBlank(grade) ? "target_grade='" + grade + "'" : "1=1");
+        log.info("[getByCodeAndGrade] code={}, grade={}, wrapper_sql=node_code='{}' AND {}{}, result={}",
+                code, grade, code,
+                StrUtil.isNotBlank(grade) ? "target_grade='" + grade + "'" : "1=1",
+                StrUtil.isNotBlank(grade) ? " (grade非空)" : " (grade为空,查所有)",
+                node != null ? node.getId() + "(nodeCode=" + node.getNodeCode() + ")" : "null");
         return node;
     }
 
     @Override
+    @Cacheable(value = "timeNode", key = "'active_' + #code + '_' + (#grade != null ? #grade : 'null')")
     public boolean isActive(String code, String grade) {
         TimeNode node = getByCodeAndGrade(code, grade);
         if (node == null || node.getStatus() == null || node.getStatus() != 1) {
@@ -53,7 +63,10 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
     @Override
     public boolean isNodeOpen(String nodeCode, String grade) {
         TimeNode node = getByCodeAndGrade(nodeCode, grade);
-        if (node == null || node.getStatus() == null || node.getStatus() != 1) {
+        if (node == null) {
+            return false;
+        }
+        if (node.getStatus() == null || node.getStatus() != 1) {
             return false;
         }
         LocalDateTime now = LocalDateTime.now();
@@ -67,12 +80,6 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
     }
 
     @Override
-    public boolean isNodeActive(String nodeCode) {
-        TimeNode node = getByCode(nodeCode);
-        return node != null && node.getStatus() != null && node.getStatus() == 1;
-    }
-
-    @Override
     public List<TimeNode> getPhaseNodes(String phase, String grade) {
         LambdaQueryWrapper<TimeNode> wrapper = new LambdaQueryWrapper<>();
         wrapper.likeRight(TimeNode::getNodeCode, phase)
@@ -81,5 +88,35 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
             wrapper.eq(TimeNode::getTargetGrade, grade);
         }
         return list(wrapper);
+    }
+
+    @Override
+    public boolean save(TimeNode entity) {
+        boolean result = super.save(entity);
+        if (result) {
+            cacheHelper.clearAfterCommit("timeNode");
+            cacheHelper.clearAfterCommit("myPhase");
+        }
+        return result;
+    }
+
+    @Override
+    public boolean updateById(TimeNode entity) {
+        boolean result = super.updateById(entity);
+        if (result) {
+            cacheHelper.clearAfterCommit("timeNode");
+            cacheHelper.clearAfterCommit("myPhase");
+        }
+        return result;
+    }
+
+    @Override
+    public boolean removeById(Serializable id) {
+        boolean result = super.removeById(id);
+        if (result) {
+            cacheHelper.clearAfterCommit("timeNode");
+            cacheHelper.clearAfterCommit("myPhase");
+        }
+        return result;
     }
 }

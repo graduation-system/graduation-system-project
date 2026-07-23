@@ -3,6 +3,9 @@
     <template #header><span>手动分配导师</span></template>
 
     <el-form :inline="true" :model="searchForm" class="search-form">
+      <el-form-item label="学生姓名">
+        <el-input v-model="searchForm.studentName" placeholder="请输入学生姓名" clearable style="width: 160px;" @keyup.enter="loadData" />
+      </el-form-item>
       <el-form-item label="年级">
         <el-select v-model="searchForm.grade" placeholder="全部年级" clearable style="width: 120px;">
           <el-option label="2021" value="2021" />
@@ -37,10 +40,22 @@
       </el-table-column>
       <el-table-column label="操作" width="100" fixed="right">
         <template #default="{ row }">
-          <el-button type="primary" link @click="handleAssign(row)">分配</el-button>
+          <el-button type="primary" link @click="handleAssign(row)" :disabled="row.status === 1 || row.status === 2">分配</el-button>
         </template>
       </el-table-column>
     </el-table>
+
+    <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
+      <el-pagination
+        :current-page="pagination.current"
+        :page-size="pagination.size"
+        :total="pagination.total"
+        :page-sizes="[10, 20, 50]"
+        layout="total, sizes, prev, pager, next, jumper"
+        @size-change="onSizeChange"
+        @current-change="onPageChange"
+      />
+    </div>
 
     <el-dialog v-model="assignVisible" title="手动分配" width="500px" destroy-on-close>
       <el-form :model="assignForm" label-width="80px">
@@ -88,20 +103,35 @@ const teachers = ref([])
 const assignVisible = ref(false)
 const submitting = ref(false)
 
-const searchForm = reactive({ grade: '', phase: '' })
-const assignForm = reactive({ studentId: null, studentName: '', topicId: null, teacherId: null, phase: 'PHASE4' })
+const searchForm = reactive({ grade: '', phase: '', studentName: '' })
 
-function statusType(s) { return { 0: 'warning', 1: '', 2: 'success', 3: 'primary' }[s] || 'info' }
-function statusText(s) { return { 0: '待分配', 1: '已分配', 2: '已公示', 3: '已生效' }[s] || '未知' }
+const pagination = reactive({ current: 1, size: 10, total: 0 })
+
+const assignForm = reactive({ studentId: null, studentName: '', oldTopicId: null, topicId: null, teacherId: null, phase: 'PHASE4' })
+
+function statusType(s) { return { null: 'info', 0: 'warning', 1: '', 2: 'success', 3: 'primary' }[s] || 'info' }
+function statusText(s) { return { null: '未分配', 0: '待分配', 1: '已分配', 2: '已公示', 3: '已生效' }[s] || '未知' }
 
 async function loadData() {
   loading.value = true
   try {
-    const params = {}
+    const params = { current: pagination.current, size: pagination.size }
     if (searchForm.grade) params.grade = searchForm.grade
     if (searchForm.phase) params.phase = searchForm.phase
-    tableData.value = await getAssignmentPage(params)
+    if (searchForm.studentName) params.studentName = searchForm.studentName
+    const res = await getAssignmentPage(params)
+    tableData.value = res.records || []
+    pagination.total = res.total || 0
   } catch (e) { /* silent */ } finally { loading.value = false }
+}
+
+function onSizeChange() {
+  pagination.current = 1
+  loadData()
+}
+
+function onPageChange() {
+  loadData()
 }
 
 async function loadTopics() {
@@ -115,8 +145,9 @@ async function loadTeachers() {
 function handleAssign(row) {
   assignForm.studentId = row.studentId
   assignForm.studentName = row.studentName
-  assignForm.topicId = null
-  assignForm.teacherId = null
+  assignForm.oldTopicId = row.topicId || null
+  assignForm.topicId = row.topicId || null
+  assignForm.teacherId = row.teacherId || null
   assignForm.phase = 'PHASE4'
   assignVisible.value = true
 }
@@ -135,6 +166,7 @@ async function handleConfirm() {
   try {
     await manualAssign({
       studentId: assignForm.studentId,
+      oldTopicId: assignForm.oldTopicId,
       topicId: assignForm.topicId,
       teacherId: assignForm.teacherId,
       phase: assignForm.phase

@@ -14,7 +14,7 @@
         <el-input :value="userStore.username" disabled />
       </el-form-item>
       <el-form-item label="申报专业" prop="majorId">
-        <el-select v-model="formData.majorId" placeholder="请选择申报专业" style="width: 100%;" :disabled="!qualAllowed">
+        <el-select v-model="formData.majorId" placeholder="请选择申报专业" style="width: 100%;" :disabled="!qualAllowed" @change="handleMajorChange">
           <el-option v-for="item in majors" :key="item.id" :label="item.name" :value="item.id" />
         </el-select>
       </el-form-item>
@@ -66,7 +66,7 @@ import { getMajors } from '@/api/org'
 import { submitQualification } from '@/api/qualification'
 import { useUserStore } from '@/stores/user'
 import request from '@/api/request'
-import { checkActive } from '@/api/timenode'
+import { checkAction } from '@/api/timenode'
 
 const userStore = useUserStore()
 const formRef = ref(null)
@@ -77,7 +77,7 @@ const qualAllowed = ref(true)
 const qualTip = ref('')
 const currentAcademicYear = `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`
 
-const formData = reactive({ majorId: null, researchDirection: '', guidanceHistory: '', researchAchievements: '', attachmentPath: '' })
+const formData = reactive({ majorId: null, majorName: '', researchDirection: '', guidanceHistory: '', researchAchievements: '', attachmentPath: '' })
 
 const rules = {
   majorId: [{ required: true, message: '请选择申报专业', trigger: 'change' }],
@@ -128,8 +128,8 @@ async function loadData() {
 
 async function checkTimeNode() {
   try {
-    const active = await checkActive('QUAL_START')
-    if (!active) {
+    const res = await checkAction('qual_submit')
+    if (!res.allowed) {
       qualAllowed.value = false
       qualTip.value = '导师资格申报尚未开放'
     }
@@ -153,4 +153,9 @@ async function handleSubmit() {
 }
 
 onMounted(() => { loadData(); checkTimeNode() })
+
+function handleMajorChange() {
+  const major = majors.value.find(m => m.id === formData.majorId)
+  formData.majorName = major ? major.name : ''
+}
 </script>

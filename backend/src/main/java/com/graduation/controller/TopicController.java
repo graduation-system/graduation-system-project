@@ -47,15 +47,8 @@ public class TopicController {
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','TEACHER','STUDENT')")
     public R<List<ProjectTopic>> approvedTopics(@RequestParam(required = false) Long majorId,
                                                   @RequestParam(required = false) String keyword) {
-        LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(ProjectTopic::getStatus, 1);
-        if (majorId != null) wrapper.eq(ProjectTopic::getMajorId, majorId);
-        if (keyword != null && !keyword.isEmpty()) {
-            wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword)
-                    .or().like(ProjectTopic::getTopicCode, keyword));
-        }
-        wrapper.orderByDesc(ProjectTopic::getCreateTime);
-        return R.ok(topicService.list(wrapper));
+        // 复用 availableTopics 的缓存逻辑，因为 approved 和 available 都是 status=1
+        return R.ok(topicService.getAvailableTopics(majorId, null, keyword));
     }
 
     @GetMapping("/my")
@@ -85,6 +78,14 @@ public class TopicController {
                            @RequestParam(required = false) String reason, Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
         topicService.reviewTopic(id, status, reason, user.getId());
+        return R.ok();
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('TEACHER')")
+    public R<Void> deleteTopic(@PathVariable Long id, Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        topicService.deleteTopic(id, user.getId());
         return R.ok();
     }
 }

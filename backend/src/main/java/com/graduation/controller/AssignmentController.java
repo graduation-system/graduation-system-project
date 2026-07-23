@@ -2,10 +2,13 @@ package com.graduation.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.graduation.entity.MentorAssignment;
+import com.graduation.mapper.MentorAssignmentMapper;
+import com.graduation.result.PageResult;
 import com.graduation.result.R;
 import com.graduation.service.MentorAssignmentService;
 import com.graduation.service.StudentSelectionService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,8 +21,11 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AssignmentController {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AssignmentController.class);
+
     private final MentorAssignmentService assignmentService;
     private final StudentSelectionService selectionService;
+    private final MentorAssignmentMapper assignmentMapper;
 
     @GetMapping("/my")
     @PreAuthorize("hasAnyAuthority('STUDENT','TEACHER')")
@@ -42,34 +48,45 @@ public class AssignmentController {
 
     @GetMapping("/page")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
-    public R<List<Map<String, Object>>> page(@RequestParam(required = false) String grade,
-                                             @RequestParam(required = false) String phase) {
-        LambdaQueryWrapper<MentorAssignment> wrapper = new LambdaQueryWrapper<>();
-        if (grade != null && !grade.isEmpty()) wrapper.eq(MentorAssignment::getGrade, grade);
-        if (phase != null && !phase.isEmpty()) wrapper.eq(MentorAssignment::getAssignmentPhase, phase);
-        wrapper.orderByDesc(MentorAssignment::getId);
-        List<MentorAssignment> list = assignmentService.list(wrapper);
+    public R<PageResult<Map<String, Object>>> page(@RequestParam(defaultValue = "1") long current,
+                                                   @RequestParam(defaultValue = "10") long size,
+                                                   @RequestParam(required = false) String grade,
+                                                   @RequestParam(required = false) String phase,
+                                                   @RequestParam(required = false) String studentName,
+                                                   @RequestParam(required = false) String studentNo) {
+        List<Map<String, Object>> allRecords = assignmentMapper.selectAssignmentPage(grade, phase, studentName, studentNo);
 
-        // 每条记录增加 currentPhase（实时判断）
-        return R.ok(list.stream().map(a -> {
+        log.info("[ASSIGN_PAGE] current={}, size={}, grade='{}', phase='{}', name='{}', no='{}', allRecords.size()={}",
+                current, size, grade, phase, studentName, studentNo, allRecords.size());
+
+        long total = allRecords.size();
+        int fromIndex = (int) ((current - 1) * size);
+        int toIndex = Math.min(fromIndex + (int) size, (int) total);
+
+        log.info("[ASSIGN_PAGE] fromIndex={}, toIndex={}, will return {} records", fromIndex, toIndex, toIndex - fromIndex);
+
+        if (fromIndex >= total) {
+            log.info("[ASSIGN_PAGE] Warning: fromIndex({}) >= total({}), returning empty", fromIndex, total);
+            return R.ok(new PageResult<>(total, List.of(), current, size));
+        }
+
+        List<Map<String, Object>> pageRecords = allRecords.subList(fromIndex, toIndex);
+
+        List<Map<String, Object>> records = pageRecords.stream().map(row -> {
             Map<String, Object> map = new LinkedHashMap<>();
-            map.put("id", a.getId());
-            map.put("studentId", a.getStudentId());
-            map.put("studentName", a.getStudentName());
-            map.put("studentNo", a.getStudentNo());
-            map.put("grade", a.getGrade());
-            map.put("topicId", a.getTopicId());
-            map.put("topicName", a.getTopicName());
-            map.put("teacherId", a.getTeacherId());
-            map.put("teacherName", a.getTeacherName());
-            map.put("assignmentPhase", a.getAssignmentPhase());
-            map.put("assignMethod", a.getAssignMethod());
-            map.put("status", a.getStatus());
-            map.put("isPublicized", a.getIsPublicized());
-            map.put("createTime", a.getCreateTime());
-            map.put("currentPhase", selectionService.getCurrentPhase(a.getStudentId()));
+            map.putAll(row);
+            Long sid = (Long) row.get("studentId");
+            if (sid != null) {
+                try {
+                    map.put("currentPhase", selectionService.getCurrentPhase(sid));
+                } catch (Exception e) {
+                    map.put("currentPhase", "N/A");
+                }
+            }
             return map;
-        }).toList());
+        }).toList();
+
+        return R.ok(new PageResult<>(total, records, current, size));
     }
 
     @PostMapping("/auto-assign")
@@ -82,10 +99,11 @@ public class AssignmentController {
     @PostMapping("/manual")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
     public R<Void> manualAssign(@RequestParam Long studentId,
+                                 @RequestParam(required = false) Long oldTopicId,
                                  @RequestParam Long topicId,
                                  @RequestParam Long teacherId,
                                  @RequestParam(defaultValue = "PHASE4") String phase) {
-        assignmentService.manualAssign(studentId, topicId, teacherId, phase);
+        assignmentService.manualAssign(studentId, oldTopicId, topicId, teacherId, phase);
         return R.ok();
     }
 
@@ -99,7 +117,7 @@ public class AssignmentController {
             a.setStatus(2);
             a.setIsPublicized(1);
         }
-        assignmentService.updateBatchById(list);
+        assignmentService.publicizeBatch(list);
         return R.ok();
     }
 }

@@ -7,6 +7,7 @@ public class TopicDTO {
     private Long id;
     private String topicName;
     private Long majorId;
+    private String majorName;
     private String targetMajorIds;
     private String topicType;
     private Integer isEnterprise;

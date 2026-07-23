@@ -106,15 +106,7 @@ public class SelectionController {
     public R<List<ProjectTopic>> availableTopics(@RequestParam(required = false) Long majorId,
                                                    @RequestParam(required = false) String type,
                                                    @RequestParam(required = false) String keyword) {
-        LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(ProjectTopic::getStatus, 1);
-        if (majorId != null) wrapper.eq(ProjectTopic::getMajorId, majorId);
-        if (type != null && !type.isEmpty()) wrapper.eq(ProjectTopic::getTopicType, type);
-        if (keyword != null && !keyword.isEmpty()) {
-            wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword));
-        }
-        wrapper.orderByDesc(ProjectTopic::getCreateTime);
-        return R.ok(topicService.list(wrapper));
+        return R.ok(topicService.getAvailableTopics(majorId, type, keyword));
     }
 
     @GetMapping("/candidates")

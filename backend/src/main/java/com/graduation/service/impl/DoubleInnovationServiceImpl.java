@@ -2,12 +2,13 @@ package com.graduation.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.graduation.config.CacheHelper;
 import com.graduation.dto.DoubleInnovationApplyDTO;
 import com.graduation.entity.DoubleInnovationApplication;
 import com.graduation.entity.SysUser;
 import com.graduation.mapper.DoubleInnovationApplicationMapper;
-import com.graduation.mapper.SysUserMapper;
 import com.graduation.service.DoubleInnovationService;
+import com.graduation.service.SysUserService;
 import com.graduation.service.TimeNodeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,14 +24,15 @@ import java.util.List;
 public class DoubleInnovationServiceImpl extends ServiceImpl<DoubleInnovationApplicationMapper,DoubleInnovationApplication> implements DoubleInnovationService {
 
     private final DoubleInnovationApplicationMapper applicationMapper;
-    private final SysUserMapper sysUserMapper;
+    private final SysUserService sysUserService;
     private final TimeNodeService timeNodeService;
+    private final CacheHelper cacheHelper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void apply(DoubleInnovationApplyDTO dto, SysUser student) {
         // 时间校验：双创立项申请阶段
-        checkTimeNode("DOUBLE_START", "DOUBLE_END", student.getGrade(), "双创立项申请");
+        checkTimeNode("DOUBLE", student.getGrade(), "双创立项申请");
 
         // 检查是否已有待审或已通过记录
         LambdaQueryWrapper<DoubleInnovationApplication> wrapper = new LambdaQueryWrapper<>();
@@ -72,12 +74,14 @@ public class DoubleInnovationServiceImpl extends ServiceImpl<DoubleInnovationApp
         applicationMapper.updateById(app);
 
         if (status == 1) {
-            SysUser user = sysUserMapper.selectById(app.getStudentId());
-            if (user != null) {
-                user.setIsDoubleInnovation(1);
-                sysUserMapper.updateById(user);
-            }
+            // 审核通过后更新学生is_double_innovation字段，这会直接影响 myPhase 缓存
+            // 通过 service 层更新以确保缓存清除逻辑生效
+            sysUserService.updateDoubleInnovationFlag(app.getStudentId(), 1);
         }
+
+        // 只清该学生的 myPhase 缓存（事务提交后执行）
+        cacheHelper.evictAfterCommit("myPhase", "current_" + app.getStudentId());
+        cacheHelper.evictAfterCommit("myPhase", "can_" + app.getStudentId());
 
         log.info("审核双创立项, appId={}, status={}", id, status);
     }
@@ -98,29 +102,19 @@ public class DoubleInnovationServiceImpl extends ServiceImpl<DoubleInnovationApp
         return applicationMapper.selectOne(wrapper);
     }
 
-    private void checkTimeNode(String startCode, String endCode, String grade, String actionName) {
-        if (!timeNodeService.isNodeOpen(startCode, grade)) {
-            LocalDateTime startTime = getStartTime(startCode, grade);
-            if (startTime != null && LocalDateTime.now().isBefore(startTime)) {
-                throw new RuntimeException(actionName + "尚未开始，预计" + startTime.toLocalDate() + "开放");
+    private void checkTimeNode(String nodeCode, String grade, String actionName) {
+        if (!timeNodeService.isNodeOpen(nodeCode, grade)) {
+            LocalDateTime now = LocalDateTime.now();
+            var node = timeNodeService.getByCodeAndGrade(nodeCode, grade);
+            if (node != null) {
+                if (node.getStartTime() != null && now.isBefore(node.getStartTime())) {
+                    throw new RuntimeException(actionName + "尚未开始，预计" + node.getStartTime().toLocalDate() + "开放");
+                }
+                if (node.getEndTime() != null && now.isAfter(node.getEndTime())) {
+                    throw new RuntimeException(actionName + "已截止");
+                }
             }
             throw new RuntimeException(actionName + "尚未开放");
         }
-        if (!timeNodeService.isNodeOpen(endCode, grade)) {
-            LocalDateTime endTime = getEndTime(endCode, grade);
-            if (endTime != null && LocalDateTime.now().isAfter(endTime)) {
-                throw new RuntimeException(actionName + "已截止");
-            }
-        }
-    }
-
-    private LocalDateTime getStartTime(String nodeCode, String grade) {
-        var node = timeNodeService.getByCodeAndGrade(nodeCode, grade);
-        return node != null ? node.getStartTime() : null;
-    }
-
-    private LocalDateTime getEndTime(String nodeCode, String grade) {
-        var node = timeNodeService.getByCodeAndGrade(nodeCode, grade);
-        return node != null ? node.getEndTime() : null;
     }
 }

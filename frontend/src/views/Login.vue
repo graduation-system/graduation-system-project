@@ -6,6 +6,19 @@
         <h2>毕业设计管理系统</h2>
         <p>湖南工业大学 · 计算机与人工智能学院</p>
       </div>
+
+      <!-- CAS 统一登录按钮 -->
+      <el-form-item v-if="!hasTicket">
+        <el-button type="success" :loading="casLoading" class="login-btn" @click="handleCasLogin">
+          统一账号登录
+        </el-button>
+      </el-form-item>
+
+      <el-divider>
+        <span style="font-size: 12px; color: #909399;">或</span>
+      </el-divider>
+
+      <!-- 本地登录表单 -->
       <el-form ref="formRef" :model="loginForm" :rules="rules" size="large" @keyup.enter="handleLogin">
         <el-form-item prop="username">
           <el-input
@@ -37,16 +50,59 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, reactive, onMounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Lock, Reading } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
+
 const formRef = ref(null)
 const loading = ref(false)
+const casLoading = ref(false)
+const hasTicket = ref(false)
+
+onMounted(() => {
+  // 1. 处理 CAS 重定向回来的 token
+  if (route.query.token) {
+    hasTicket.value = true
+    handleCasToken(route.query.token)
+    return
+  }
+
+  // 2. 处理 CAS 错误
+  const error = route.query.error
+  if (error) {
+    let errorMsg = 'CAS 登录失败'
+    if (error === 'user_not_found') {
+      const account = route.query.account
+      errorMsg = `该用户未在系统中注册（账号: ${account}），请联系管理员`
+    } else if (error === 'user_disabled') {
+      errorMsg = '账户已被禁用'
+    } else if (error === 'cas_validation_failed') {
+      errorMsg = 'CAS 票据验证失败'
+    }
+    ElMessage.error(errorMsg)
+    return
+  }
+})
+
+async function handleCasToken(token) {
+  casLoading.value = true
+  try {
+    // 用 token 换取用户信息
+    await userStore.autoLogin(token)
+    ElMessage.success('登录成功')
+    router.push('/')
+  } catch (e) {
+    ElMessage.error('自动登录失败，请重新登录')
+  } finally {
+    casLoading.value = false
+  }
+}
 
 const loginForm = reactive({
   username: '',
@@ -71,6 +127,21 @@ async function handleLogin() {
     // error handled by interceptor
   } finally {
     loading.value = false
+  }
+}
+
+// CAS 配置（与后端 application.yml 保持一致）
+const casProperties = {
+  casLoginUrl: 'https://mycas.hut.edu.cn/cas/login',
+  callbackUrl: 'https://acm.hut.edu.cn/auth/hut/callback'
+}
+async function handleCasLogin() {
+  casLoading.value = true
+  try {
+    const serviceUrl = casProperties.casLoginUrl + '?service=' + encodeURIComponent(casProperties.callbackUrl)
+    window.location.href = serviceUrl
+  } finally {
+    casLoading.value = false
   }
 }
 </script>

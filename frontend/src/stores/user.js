@@ -22,6 +22,17 @@ export const useUserStore = defineStore('user', () => {
     localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
   }
 
+  /**
+   * CAS 自动登录：用后端传来的 token 换取用户信息
+   */
+  async function autoLogin(tokenValue) {
+    token.value = tokenValue
+    localStorage.setItem('token', tokenValue)
+    const res = await getUserInfoApi()
+    userInfo.value = { userId: res.userId, username: res.username, realName: res.realName, roles: res.roles, userType: res.userType, grade: res.grade, advisorId: res.advisorId, advisorName: res.advisorName }
+    localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
+  }
+
   async function fetchUserInfo() {
     const res = await getUserInfoApi()
     userInfo.value = { userId: res.userId, username: res.username, realName: res.realName, roles: res.roles, userType: res.userType, grade: res.grade, advisorId: res.advisorId, advisorName: res.advisorName }
@@ -35,5 +46,5 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem('userInfo')
   }
 
-  return { token, userInfo, userType, realName, username, roles, grade, advisorId, advisorName, login, fetchUserInfo, logout }
+  return { token, userInfo, userType, realName, username, roles, grade, advisorId, advisorName, login, autoLogin, fetchUserInfo, logout }
 })

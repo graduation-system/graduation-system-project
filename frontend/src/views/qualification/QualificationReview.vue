@@ -21,9 +21,10 @@
       <el-table-column prop="researchAchievements" label="科研成果" show-overflow-tooltip />
       <el-table-column label="附件" width="80">
         <template #default="{ row }">
-          <el-link v-if="row.attachmentPath" :underline="false" :href="row.attachmentPath" target="_blank" type="primary">
-            查看
-          </el-link>
+          <el-space v-if="row.attachmentPath">
+            <el-button type="primary" link @click="handlePreview(row.attachmentPath)">预览</el-button>
+            <el-button type="success" link @click="handleDownload(row)">下载</el-button>
+          </el-space>
           <span v-else style="color:#c0c4cc">无</span>
         </template>
       </el-table-column>
@@ -58,6 +59,8 @@
       <el-button type="primary" @click="submitReview">确定</el-button>
     </template>
   </el-dialog>
+
+  <FilePreviewDialog v-model="previewVisible" :file-path="previewFilePath" />
 </div>
 </template>
 
@@ -65,11 +68,15 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getQualificationPage, reviewQualification } from '@/api/qualification'
+import FilePreviewDialog from '@/components/FilePreviewDialog.vue'
+import request from '@/api/request'
 
 const loading = ref(false)
 const tableData = ref([])
 const filterStatus = ref(null)
 const reviewVisible = ref(false)
+const previewVisible = ref(false)
+const previewFilePath = ref('')
 const reviewForm = reactive({ id: null, status: 1, reason: '' })
 
 function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger' }[s] || 'info' }
@@ -90,6 +97,29 @@ function handleReview(row, status) {
   reviewForm.status = status
   reviewForm.reason = ''
   reviewVisible.value = true
+}
+
+function handlePreview(path) {
+  if (!path) return
+  previewFilePath.value = path
+  previewVisible.value = true
+}
+
+function handleDownload(row) {
+  request({
+    url: row.attachmentPath,
+    method: 'get',
+    responseType: 'blob'
+  }).then(res => {
+    const url = URL.createObjectURL(new Blob([res]))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = row.attachmentPath.split('/').pop() || '附件'
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  })
 }
 
 async function submitReview() {

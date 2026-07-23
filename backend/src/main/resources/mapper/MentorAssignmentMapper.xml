@@ -10,4 +10,47 @@
     <select id="countByTeacherId" resultType="int">
         SELECT COUNT(*) FROM mentor_assignment WHERE teacher_id = #{teacherId} AND status IN (1,2,3)
     </select>
+
+    <resultMap id="assignmentPageResult" type="java.util.LinkedHashMap">
+        <result column="id" property="id"/>
+        <result column="studentId" property="studentId"/>
+        <result column="studentName" property="studentName"/>
+        <result column="studentNo" property="studentNo"/>
+        <result column="grade" property="grade"/>
+        <result column="topicId" property="topicId"/>
+        <result column="topicName" property="topicName"/>
+        <result column="teacherId" property="teacherId"/>
+        <result column="teacherName" property="teacherName"/>
+        <result column="assignmentPhase" property="assignmentPhase"/>
+        <result column="assignMethod" property="assignMethod"/>
+        <result column="status" property="status"/>
+        <result column="isPublicized" property="isPublicized"/>
+        <result column="createTime" property="createTime"/>
+    </resultMap>
+
+    <select id="selectAssignmentPage" resultMap="assignmentPageResult">
+        SELECT
+            a.id,
+            s.id AS studentId,
+            s.real_name AS studentName,
+            s.username AS studentNo,
+            s.grade,
+            a.topic_id AS topicId,
+            a.topic_name AS topicName,
+            a.teacher_id AS teacherId,
+            a.teacher_name AS teacherName,
+            a.assignment_phase AS assignmentPhase,
+            a.assign_method AS assignMethod,
+            a.status,
+            a.is_publicized AS isPublicized,
+            a.create_time AS createTime
+        FROM sys_user s
+        LEFT JOIN mentor_assignment a ON s.id = a.student_id
+        WHERE s.role_codes LIKE '%STUDENT%' AND s.status = 1
+            AND (#{grade} IS NULL OR s.grade = #{grade})
+            AND (#{phase} IS NULL OR a.assignment_phase = #{phase})
+            AND (#{studentName} IS NULL OR s.real_name LIKE CONCAT('%', #{studentName}, '%'))
+            AND (#{studentNo} IS NULL OR s.username LIKE CONCAT('%', #{studentNo}, '%'))
+        ORDER BY a.id DESC, s.id DESC
+    </select>
 </mapper>
