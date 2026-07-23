@@ -25,7 +25,7 @@
         INNER JOIN project_topic p ON s.topic_id = p.id
         LEFT JOIN sys_user u ON s.student_id = u.id
         WHERE p.teacher_id = #{teacherId}
-        ORDER BY s.volunteer_order ASC, s.id ASC
+        ORDER BY u.is_double_innovation DESC, s.volunteer_order ASC, s.id ASC
     </select>
     <select id="countByTopicId" resultType="int">
         SELECT COUNT(*) FROM student_selection WHERE topic_id = #{topicId} AND status = 1
@@ -46,4 +46,9 @@
         )
         AND status = 1
     </select>
+    <update id="confirmStudent">
+        UPDATE student_selection
+        SET status = 1, update_time = NOW()
+        WHERE id = #{id} AND teacher_id = #{teacherId} AND status = 0
+    </update>
 </mapper>
