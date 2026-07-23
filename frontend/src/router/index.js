@@ -13,6 +13,7 @@ const routes = [
       { path: 'system/user', component: () => import('@/views/system/UserManage.vue'), meta: { title: '用户管理', roles: ['COLLEGE_ADMIN'] } },
       { path: 'system/org', component: () => import('@/views/system/OrgManage.vue'), meta: { title: '组织架构', roles: ['COLLEGE_ADMIN'] } },
       { path: 'system/timenode', component: () => import('@/views/system/TimeNodeManage.vue'), meta: { title: '时间节点', roles: ['COLLEGE_ADMIN'] } },
+      { path: 'system/operation-log', component: () => import('@/views/system/OperationLog.vue'), meta: { title: '操作日志', roles: ['COLLEGE_ADMIN'] } },
       // 资质申报
       { path: 'qualification/submit', component: () => import('@/views/qualification/QualificationSubmit.vue'), meta: { title: '提交资质', roles: ['TEACHER'] } },
       { path: 'qualification/my', component: () => import('@/views/qualification/MyQualification.vue'), meta: { title: '我的资质', roles: ['TEACHER'] } },

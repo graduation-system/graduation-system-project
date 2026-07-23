@@ -80,7 +80,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { getCasLogoutUrl } from '@/api/auth'
 import { ElMessageBox } from 'element-plus'
-import { Reading, HomeFilled, Setting, UserFilled, User, DocumentChecked, Calendar, Document, List, EditPen, Upload, Plus, Files, Select, Search, Download, Fold, Expand } from '@element-plus/icons-vue'
+import { Reading, HomeFilled, Setting, UserFilled, User, DocumentChecked, Calendar, Document, List, EditPen, Upload, Plus, Files, Select, Search, Download, Fold, Expand, Memo } from '@element-plus/icons-vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -103,6 +103,7 @@ const menuList = computed(() => {
       { path: '/system/user', title: '用户管理', icon: User },
       { path: '/system/org', title: '组织架构', icon: Setting },
       { path: '/system/timenode', title: '时间节点', icon: Calendar },
+      { path: '/system/operation-log', title: '操作日志', icon: Memo },
       { path: '/qualification/review', title: '资质审核', icon: DocumentChecked },
       { path: '/qualification/double-review', title: '双创立项审核', icon: DocumentChecked },
       { path: '/topic/review', title: '课题审核', icon: Document },
