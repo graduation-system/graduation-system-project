@@ -31,6 +31,11 @@
         </template>
       </el-table-column>
       <el-table-column prop="grade" label="年级" width="70" />
+      <el-table-column prop="orgName" label="所属机构" min-width="140">
+        <template #default="{ row }">
+          {{ row.orgName || '-' }}
+        </template>
+      </el-table-column>
       <el-table-column label="本科导师" min-width="120">
         <template #default="{ row }">
           <span v-if="row.advisorId">{{ row._advisorName || '-' }}</span>
@@ -107,6 +112,17 @@
         <el-form-item label="年级">
           <el-input v-model="formData.grade" placeholder="如: 2021" />
         </el-form-item>
+        <el-form-item label="所属机构">
+          <el-tree-select
+            v-model="formData.orgId"
+            :data="orgTreeData"
+            :props="{ label: 'name', value: 'id', children: 'children' }"
+            check-strictly
+            placeholder="请选择所属机构"
+            clearable
+            style="width:100%;"
+          />
+        </el-form-item>
         <el-form-item v-if="isStudent" label="本科导师">
           <el-select v-model="formData.advisorId" placeholder="不限" clearable style="width:100%;">
             <el-option v-for="t in teachers" :key="t.id" :label="t.realName" :value="t.id" />
@@ -125,6 +141,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getUserPage, createUser, updateUser, deleteUser, updateUserStatus, updateAdvisor, getUserList } from '@/api/user'
+import { getOrgTree } from '@/api/org'
 
 const loading = ref(false)
 const tableData = ref([])
@@ -133,11 +150,13 @@ const dialogTitle = ref('新增用户')
 const formRef = ref(null)
 const teachers = ref([])
 const isStudent = ref(false)
+const allOrgs = ref([])
+const orgTreeData = ref([])
 
 const searchForm = reactive({ keyword: '' })
 const pagination = reactive({ current: 1, size: 10, total: 0 })
 
-const formData = reactive({ id: null, username: '', password: '', realName: '', roleCodes: [], gender: '男', phone: '', email: '', grade: '', advisorId: null })
+const formData = reactive({ id: null, username: '', password: '', realName: '', roleCodes: [], gender: '男', phone: '', email: '', grade: '', advisorId: null, orgId: null })
 
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -151,17 +170,63 @@ async function loadTeachers() {
   try { teachers.value = await getUserList({ roleType: 'TEACHER' }) } catch (e) { /* silent */ }
 }
 
+async function loadOrgs() {
+  try {
+    const res = await getOrgTree()
+    allOrgs.value = res
+    orgTreeData.value = res
+  } catch (e) { /* silent */ }
+}
+
+function flattenOrg(nodes, list = []) {
+  for (const node of nodes) {
+    list.push(node)
+    if (node.children) flattenOrg(node.children, list)
+  }
+  return list
+}
+
+function buildOrgName(orgId, allOrgs) {
+  if (!orgId) return ''
+  const flat = flattenOrg(allOrgs)
+  const node = flat.find(o => o.id === orgId)
+  if (!node) return ''
+  // 构建完整路径
+  const parts = []
+  function findPath(nodes, targetId, currentPath) {
+    for (const n of nodes) {
+      const path = [...currentPath, n.name]
+      if (n.id === targetId) {
+        parts.push(path.join(' / '))
+        return true
+      }
+      if (findPath(n.children || [], targetId, path)) {
+        // if children also matched, we already captured it above
+      }
+    }
+    return false
+  }
+  findPath(allOrgs, orgId, [])
+  return parts.join(' / ') || node.name
+}
+
 async function loadData() {
   loading.value = true
   try {
-    await loadTeachers()
+    await Promise.all([loadTeachers(), loadOrgs()])
     const res = await getUserPage({ ...searchForm, ...pagination })
     tableData.value = (res.records || []).map(u => {
+      const row = { ...u }
+      // 加载导师姓名
       if (u.advisorId) {
         const advisor = teachers.value.find(t => t.id === u.advisorId)
-        return { ...u, _advisorName: advisor ? advisor.realName : '-' }
+        row._advisorName = advisor ? advisor.realName : '-'
+      } else {
+        row._advisorName = ''
       }
-      return { ...u, _advisorName: '' }
+      // 加载机构名称
+      row.orgName = buildOrgName(u.orgId, allOrgs.value)
+      return row
     })
     pagination.total = res.total || 0
   } catch (e) { /* silent */ } finally { loading.value = false }
@@ -178,15 +243,17 @@ function handleSizeChange() {
   loadData()
 }
 
-function handleCurrentChange() {
+function handleCurrentChange(val) {
+  pagination.current = val
   loadData()
 }
 
 function handleAdd() {
   dialogTitle.value = '新增用户'
-  Object.assign(formData, { id: null, username: '', password: '', realName: '', roleCodes: [], gender: '男', phone: '', email: '', grade: '', advisorId: null })
+  Object.assign(formData, { id: null, username: '', password: '', realName: '', roleCodes: [], gender: '男', phone: '', email: '', grade: '', advisorId: null, orgId: null })
   isStudent.value = false
   loadTeachers()
+  orgTreeData.value = allOrgs.value
   dialogVisible.value = true
 }
 
@@ -198,7 +265,7 @@ function handleEdit(row) {
     id: row.id, username: row.username, password: '', realName: row.realName,
     roleCodes: roles.filter(Boolean),
     gender: row.gender, phone: row.phone, email: row.email, grade: row.grade,
-    advisorId: row.advisorId || null
+    advisorId: row.advisorId || null, orgId: row.orgId || null
   })
   loadTeachers()
   dialogVisible.value = true

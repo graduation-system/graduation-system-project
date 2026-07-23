@@ -74,8 +74,16 @@ const searchForm = reactive({ grade: '', studentName: '', studentNo: '' })
 
 const pagination = reactive({ current: 1, size: 10, total: 0 })
 
-function statusType(s) { return { 0: 'warning', 1: '', 2: 'success', 3: 'primary' }[s] || 'info' }
-function statusText(s) { return { 0: '待分配', 1: '已分配', 2: '已公示', 3: '已生效' }[s] || '未知' }
+function statusType(s) {
+  if (s === null || s === undefined || s === '' || s === 'null') return 'info'
+  const n = Number(s)
+  return { 0: 'info', 1: 'primary', 2: 'success', 3: 'success' }[n] || 'info'
+}
+function statusText(s) {
+  if (s === null || s === undefined || s === '' || s === 'null') return '未分配'
+  const n = Number(s)
+  return { 0: '待分配', 1: '已分配', 2: '已公示', 3: '已完成' }[n] || '未知'
+}
 function methodText(m) { return { AUTO: '自动', CONFIRM: '确认', MANUAL: '手动' }[m] || m }
 
 function formatTime(time) {
@@ -114,7 +122,10 @@ async function handlePublicize() {
     await publicize()
     ElMessage.success('公示成功')
     loadData()
-  } catch (e) { /* silent */ }
+  } catch (e) {
+    const msg = e?.response?.data?.msg || e?.message || '公示失败'
+    ElMessage.error(msg)
+  }
 }
 
 onMounted(loadData)

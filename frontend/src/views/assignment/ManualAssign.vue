@@ -12,6 +12,9 @@
           <el-option label="2022" value="2022" />
         </el-select>
       </el-form-item>
+      <el-form-item label="学号">
+        <el-input v-model="searchForm.studentNo" placeholder="请输入学号" clearable style="width: 160px;" @keyup.enter="loadData" />
+      </el-form-item>
       <el-form-item label="阶段">
         <el-select v-model="searchForm.phase" placeholder="全部阶段" clearable style="width: 120px;">
           <el-option label="第一阶段" value="PHASE1" />
@@ -40,7 +43,7 @@
       </el-table-column>
       <el-table-column label="操作" width="100" fixed="right">
         <template #default="{ row }">
-          <el-button type="primary" link @click="handleAssign(row)" :disabled="row.status === 1 || row.status === 2">分配</el-button>
+          <el-button type="primary" link @click="handleAssign(row)">分配</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -103,14 +106,20 @@ const teachers = ref([])
 const assignVisible = ref(false)
 const submitting = ref(false)
 
-const searchForm = reactive({ grade: '', phase: '', studentName: '' })
+const searchForm = reactive({ grade: '', phase: '', studentName: '', studentNo: '' })
 
 const pagination = reactive({ current: 1, size: 10, total: 0 })
 
 const assignForm = reactive({ studentId: null, studentName: '', oldTopicId: null, topicId: null, teacherId: null, phase: 'PHASE4' })
 
-function statusType(s) { return { null: 'info', 0: 'warning', 1: '', 2: 'success', 3: 'primary' }[s] || 'info' }
-function statusText(s) { return { null: '未分配', 0: '待分配', 1: '已分配', 2: '已公示', 3: '已生效' }[s] || '未知' }
+function statusType(s) {
+  if (s === null || s === undefined || s === '' || s === 'null') return 'info'
+  return { 0: 'info', 1: 'primary', 2: 'success', 3: 'success' }[s] || 'info'
+}
+function statusText(s) {
+  if (s === null || s === undefined || s === '' || s === 'null') return '未分配'
+  return { 0: '待分配', 1: '已分配', 2: '已公示', 3: '已完成' }[s] || '未知'
+}
 
 async function loadData() {
   loading.value = true
@@ -119,6 +128,7 @@ async function loadData() {
     if (searchForm.grade) params.grade = searchForm.grade
     if (searchForm.phase) params.phase = searchForm.phase
     if (searchForm.studentName) params.studentName = searchForm.studentName
+    if (searchForm.studentNo) params.studentNo = searchForm.studentNo
     const res = await getAssignmentPage(params)
     tableData.value = res.records || []
     pagination.total = res.total || 0
@@ -130,7 +140,8 @@ function onSizeChange() {
   loadData()
 }
 
-function onPageChange() {
+function onPageChange(val) {
+  pagination.current = val
   loadData()
 }
 
@@ -174,7 +185,10 @@ async function handleConfirm() {
     ElMessage.success('分配成功')
     assignVisible.value = false
     loadData()
-  } catch (e) { /* silent */ } finally { submitting.value = false }
+  } catch (e) {
+    const msg = e?.response?.data?.msg || e?.message || '分配失败'
+    ElMessage.error(msg)
+  } finally { submitting.value = false }
 }
 
 onMounted(() => { loadData(); loadTopics(); loadTeachers() })
