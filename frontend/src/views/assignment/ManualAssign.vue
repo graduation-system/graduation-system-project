@@ -129,12 +129,14 @@ async function loadData() {
   } catch (e) { /* silent */ } finally { loading.value = false }
 }
 
-function onSizeChange() {
+function onSizeChange(size) {
+  pagination.size = size
   pagination.current = 1
   loadData()
 }
 
-function onPageChange() {
+function onPageChange(current) {
+  pagination.current = current
   loadData()
 }
 
