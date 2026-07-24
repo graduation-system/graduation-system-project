@@ -82,10 +82,19 @@ onMounted(() => {
       errorMsg = `该用户未在系统中注册（账号: ${account}），请联系管理员`
     } else if (error === 'user_disabled') {
       errorMsg = '账户已被禁用'
+    } else if (error === 'no_ticket') {
+      errorMsg = 'CAS 未返回登录票据，请重新登录'
+    } else if (error === 'cas_login_failed') {
+      errorMsg = '统一账号登录失败，请重试'
     } else if (error === 'cas_validation_failed') {
-      errorMsg = 'CAS 票据验证失败'
+      errorMsg = '统一账号票据验证失败，请重试'
+    } else if (error === 'cas_unavailable') {
+      errorMsg = '统一认证服务暂时不可用，请稍后重试'
+    } else if (error === 'cas_response_invalid') {
+      errorMsg = '统一认证服务返回异常，请联系管理员'
     }
     ElMessage.error(errorMsg)
+    router.replace('/login')
     return
   }
 })
@@ -96,7 +105,7 @@ async function handleCasToken(token) {
     // 用 token 换取用户信息
     await userStore.autoLogin(token)
     ElMessage.success('登录成功')
-    router.push('/')
+    router.replace('/')
   } catch (e) {
     ElMessage.error('自动登录失败，请重新登录')
   } finally {
@@ -130,16 +139,10 @@ async function handleLogin() {
   }
 }
 
-// CAS 配置（与后端 application.yml 保持一致）
-const casProperties = {
-  casLoginUrl: 'https://mycas.hut.edu.cn/cas/login',
-  callbackUrl: 'https://acm.hut.edu.cn/auth/hut/callback'
-}
 async function handleCasLogin() {
   casLoading.value = true
   try {
-    const serviceUrl = casProperties.casLoginUrl + '?service=' + encodeURIComponent(casProperties.callbackUrl)
-    window.location.href = serviceUrl
+    window.location.href = '/api/auth/cas/login'
   } finally {
     casLoading.value = false
   }

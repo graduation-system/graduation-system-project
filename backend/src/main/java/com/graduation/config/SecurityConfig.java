@@ -44,7 +44,7 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/auth/login", "/auth/info", "/auth/debug-password", "/auth/cas-callback", "/auth/cas-logout-url", "/auth/cas-debug", "/doc.html", "/swagger-resources/**", "/v2/api-docs/**", "/webjars/**").permitAll()
+                .requestMatchers("/auth/login", "/auth/info", "/auth/cas/login", "/auth/cas-callback", "/auth/cas-logout-url", "/doc.html", "/swagger-resources/**", "/v2/api-docs/**", "/webjars/**").permitAll()
                 .anyRequest().authenticated()
             )
             .exceptionHandling(ex -> ex.authenticationEntryPoint(unifiedExceptionHandler).accessDeniedHandler(unifiedExceptionHandler))

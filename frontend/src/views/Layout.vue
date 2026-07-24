@@ -151,20 +151,20 @@ async function handleCommand(command) {
     } catch {
       return // 用户取消
     }
-    if (userStore.token) {
+    const hadToken = Boolean(userStore.token)
+    userStore.logout()
+    if (hadToken) {
       try {
         const res = await getCasLogoutUrl()
         // 如果有 CAS 注销 URL，执行单点注销
-        if (res && res.code === 200 && res.data) {
-          userStore.logout()
-          window.location.href = res.data
+        if (res) {
+          window.location.href = res
           return
         }
       } catch {
         // CAS 注销失败，仍执行本地注销
       }
     }
-    userStore.logout()
     router.push('/login')
   }
 }
