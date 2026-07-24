@@ -15,6 +15,7 @@ public interface StudentSelectionMapper extends BaseMapper<StudentSelection> {
     List<StudentSelection> selectByTeacherId(@Param("teacherId") Long teacherId);
     List<StudentSelectionVO> selectByTeacherIdVO(@Param("teacherId") Long teacherId);
     int countByTopicId(@Param("topicId") Long topicId);
+    int countSelectedStudentsByTopicId(@Param("topicId") Long topicId);
     int countByTeacherId(@Param("teacherId") Long teacherId);
     int countStudentAssigned(@Param("studentId") Long studentId);
     int countDistinctSelectedStudents(@Param("topicIds") List<Long> topicIds);

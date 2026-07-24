@@ -30,6 +30,9 @@
     <select id="countByTopicId" resultType="int">
         SELECT COUNT(*) FROM student_selection WHERE topic_id = #{topicId} AND status = 1
     </select>
+    <select id="countSelectedStudentsByTopicId" resultType="int">
+        SELECT COUNT(DISTINCT student_id) FROM student_selection WHERE topic_id = #{topicId}
+    </select>
     <select id="countByTeacherId" resultType="int">
         SELECT COUNT(*) FROM student_selection WHERE teacher_id = #{teacherId} AND status = 1
     </select>

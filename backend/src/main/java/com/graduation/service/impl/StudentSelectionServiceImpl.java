@@ -18,6 +18,7 @@ import com.graduation.service.TimeNodeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -97,6 +98,11 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
 
         saveBatch(selections);
 
+        // 提交后更新涉及课题的已选人数
+        for (StudentSelection s : selections) {
+            updateSelectedCount(s.getTopicId());
+        }
+
         // 清除该学生缓存 + 对应教师的 candidates 缓存（事务提交后执行）
         cacheHelper.evictAfterCommit("mySelections", String.valueOf(studentId));
         cacheHelper.evictAfterCommit("myPhase", "current_" + studentId);
@@ -156,6 +162,7 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         if (updated == 0) {
             throw new RuntimeException("该学生已被其他老师录取或状态已变更");
         }
+
 
         MentorAssignment assignment = new MentorAssignment();
         assignment.setStudentId(selection.getStudentId());
@@ -320,14 +327,12 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         boolean hasAdvisor = student.getAdvisorId() != null;
         String grade = student.getGrade();
 
-        String nodeCode;
-        if (isDoubleInnovation || hasAdvisor) {
-            nodeCode = buildNodeCode("SELECTION_P1", grade);
-        } else {
-            // 非双创无导师学生，优先检查PHASE3，否则检查PHASE2
-            String p3Code = buildNodeCode("SELECTION_P3", grade);
-            nodeCode = isNodeOpen(p3Code, grade) ? p3Code : buildNodeCode("SELECTION_P2", grade);
-        }
+        // 用 getCurrentPhase 确定学生当前处于哪个阶段
+        String phase = getCurrentPhase(studentId);
+        log.info("[CAN-SELECT] studentId={}, currentPhase={}", studentId, phase);
+
+        // 根据当前阶段构建对应的节点编码并检查开放状态
+        String nodeCode = buildNodeCode("SELECTION_P" + phase.replace("PHASE", ""), grade);
         log.info("[CAN-SELECT] checking node: nodeCode='{}', grade='{}'", nodeCode, grade);
         boolean open = isNodeOpen(nodeCode, grade);
         log.info("[CAN-SELECT] nodeCode='{}', isNodeOpen={}, returning {}", nodeCode, open, open);
@@ -338,6 +343,20 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         boolean result = timeNodeService.isNodeOpen(nodeCode, grade);
         log.info("isNodeOpen: nodeCode={}, grade={}, result={}", nodeCode, grade, result);
         return result;
+    }
+
+    /**
+     * 重新计算指定课题的已选人数（只要学生选了就算，不管status）并更新到 project_topic 表
+     */
+    @Async("asyncExecutor")
+    public void updateSelectedCount(Long topicId) {
+        int count = baseMapper.countSelectedStudentsByTopicId(topicId);
+        ProjectTopic topic = projectTopicMapper.selectById(topicId);
+        log.info("[SELECTED-COUNT-ASYNC] topicId={}, oldCount={}, newCount={}", topicId, topic != null ? topic.getSelectedCount() : "null", count);
+        if (topic != null) {
+            topic.setSelectedCount(count);
+            projectTopicMapper.updateById(topic);
+        }
     }
 
     @Override
@@ -366,19 +385,11 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         }
 
         // 检查当前阶段对应的时间节点是否开放
-        String nodeCode;
-        if (isDoubleInnovation || hasAdvisor) {
-            nodeCode = buildNodeCode("SELECTION_P1", grade);
-            log.info("[CAN-REASON] user is innovator/has-advisor, checking P1: {}", nodeCode);
-        } else {
-            // 非双创无导师学生，优先检查PHASE3
-            String p3Code = buildNodeCode("SELECTION_P3", grade);
-            boolean p3Open = isNodeOpen(p3Code, grade);
-            log.info("[CAN-REASON] ordinary user, P3={} isOpen={}, P2={}", p3Code, p3Open, buildNodeCode("SELECTION_P2", grade));
-            nodeCode = p3Open ? p3Code : buildNodeCode("SELECTION_P2", grade);
-        }
+        String phase = getCurrentPhase(studentId);
+        String nodeCode = buildNodeCode("SELECTION_P" + phase.replace("PHASE", ""), grade);
+        log.info("[CAN-REASON] currentPhase={}, checking nodeCode='{}', grade='{}'", phase, nodeCode, grade);
         boolean open = isNodeOpen(nodeCode, grade);
-        log.info("[CAN-REASON] final nodeCode='{}', isNodeOpen={}, returning {}", nodeCode, open, open ? null : "closed");
+        log.info("[CAN-REASON] nodeCode='{}', isNodeOpen={}, returning {}", nodeCode, open, open ? null : "closed");
         if (!open) {
             return "closed";
         }

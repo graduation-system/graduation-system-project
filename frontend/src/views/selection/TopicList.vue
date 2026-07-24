@@ -53,7 +53,6 @@
           <el-tag v-if="row.isAdvisorTopic" type="success" size="small" style="margin-left:4px;">本科导师</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="selectedCount" label="已选/名额" width="90" />
       <el-table-column label="操作" width="100" fixed="right">
         <template #default="{ row }">
           <el-button type="primary" link @click="handleSelect(row)" :disabled="!selectionAllowed">选择</el-button>
