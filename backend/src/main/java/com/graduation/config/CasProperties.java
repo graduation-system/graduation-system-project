@@ -9,17 +9,12 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "cas")
 public class CasProperties {
 
-    // CAS 服务器基础地址
     private String basePath = "https://mycas.hut.edu.cn/cas";
-
-    // 登录地址
-    private String loginUrl;
-
-    // ticket 校验地址
-    private String validateUrl;
-
-    // 注销地址
-    private String logoutUrl;
+    private String serviceUrl = "http://localhost:8080/api/auth/cas-callback";
+    private String frontendUrl = "http://localhost:5173";
+    private String frontendLoginUrl = "http://localhost:5173/login";
+    private int connectTimeout = 5000;
+    private int readTimeout = 10000;
 
     public String getLoginUrl() {
         return basePath + "/login";

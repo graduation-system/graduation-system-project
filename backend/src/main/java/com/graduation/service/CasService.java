@@ -1,23 +1,26 @@
 package com.graduation.service;
 
 import com.graduation.config.CasProperties;
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.Data;
-import org.springframework.http.ResponseEntity;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 
-import javax.xml.parsers.DocumentBuilder;
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
-import java.net.URLEncoder;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Service
+@Slf4j
 public class CasService {
 
     private final CasProperties casProperties;
@@ -28,156 +31,193 @@ public class CasService {
         this.restTemplate = restTemplate;
     }
 
-    /**
-     * 向 CAS 服务器验证 ticket，返回用户信息
-     */
     public CasUserInfo validateTicket(String ticket) {
-        String serviceUrl = getCurrentServiceUrl();
-        String encodedService = URLEncoder.encode(serviceUrl, StandardCharsets.UTF_8);
-        String serviceValidateUrl = casProperties.getValidateUrl()
-                + "?ticket=" + ticket
-                + "&service=" + encodedService;
+        URI uri = URI.create(casProperties.getValidateUrl()
+                + "?ticket=" + ticket.trim()
+                + "&service=" + casProperties.getServiceUrl());
 
-        ResponseEntity<String> response = restTemplate.getForEntity(serviceValidateUrl, String.class);
-        String body = response.getBody();
-        if (body == null) {
-            return CasUserInfo.failed("CAS server returned empty response");
+        try {
+            log.info("CAS validation request: ticket={}, validateUrl={}, serviceUrl={}",
+                    maskTicket(ticket), casProperties.getValidateUrl(), casProperties.getServiceUrl());
+            String body = restTemplate.getForObject(uri, String.class);
+            if (body == null || body.isBlank()) {
+                log.warn("CAS validation returned an empty response: ticket={}", maskTicket(ticket));
+                return CasUserInfo.failed("cas_unavailable", "empty CAS response");
+            }
+            log.info("CAS validation raw XML: ticket={}, xml={}", maskTicket(ticket), body);
+            return parseCasResponse(body);
+        } catch (RestClientException e) {
+            log.warn("CAS validation request failed: ticket={}, reason={}", maskTicket(ticket), e.getMessage());
+            return CasUserInfo.failed("cas_unavailable", "CAS validation unavailable");
         }
-
-        return parseCasResponse(body);
     }
 
-    /**
-     * 带 serviceUrl 参数的重载，用于 Controller 层传入
-     */
-    public CasUserInfo validateTicket(String ticket, String serviceUrl) {
-        String encodedService = URLEncoder.encode(serviceUrl, StandardCharsets.UTF_8);
-        String serviceValidateUrl = casProperties.getValidateUrl()
-                + "?ticket=" + ticket
-                + "&service=" + encodedService;
-
-        ResponseEntity<String> response = restTemplate.getForEntity(serviceValidateUrl, String.class);
-        String body = response.getBody();
-        if (body == null) {
-            return CasUserInfo.failed("CAS server returned empty response");
-        }
-
-        return parseCasResponse(body);
-    }
-
-    private String getCurrentServiceUrl() {
-        ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-        if (attrs != null) {
-            HttpServletRequest req = attrs.getRequest();
-            String scheme = req.getScheme();
-            String serverName = req.getServerName();
-            int serverPort = req.getServerPort();
-            String contextPath = req.getContextPath();
-            String portStr = (serverPort == 80 || serverPort == 443) ? "" : ":" + serverPort;
-            return scheme + "://" + serverName + portStr + contextPath + "/auth/cas-callback";
-        }
-        return "http://localhost:8080/api/auth/cas-callback";
-    }
-
-    /**
-     * 解析 CAS 返回的 XML
-     */
     private CasUserInfo parseCasResponse(String xml) {
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            DocumentBuilder builder = factory.newDocumentBuilder();
-            org.w3c.dom.Document doc = builder.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            factory.setNamespaceAware(true);
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            factory.setXIncludeAware(false);
+            factory.setExpandEntityReferences(false);
+            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
 
-            // 检查是否有 authenticationFailure
-            org.w3c.dom.NodeList failures = doc.getElementsByTagName("cas:authenticationFailure");
-            if (failures.getLength() > 0) {
-                org.w3c.dom.Element fail = (org.w3c.dom.Element) failures.item(0);
-                String code = fail.getAttribute("code");
-                String msg = fail.getTextContent();
-                return CasUserInfo.failed(msg != null ? msg : code);
+            Document document = factory.newDocumentBuilder().parse(
+                    new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+            Element failure = findFirst(document, "authenticationFailure");
+            if (failure != null) {
+                String code = failure.getAttribute("code");
+                String message = trim(failure.getTextContent());
+                log.warn("CAS validation response failed: casCode={}, message={}", code, message);
+                return CasUserInfo.failed("cas_validation_failed", message);
             }
 
-            // 获取认证成功的用户
-            org.w3c.dom.NodeList successNodes = doc.getElementsByTagName("cas:authenticationSuccess");
-            if (successNodes.getLength() == 0) {
-                return CasUserInfo.failed("CAS response does not contain authenticationSuccess");
+            Element success = findFirst(document, "authenticationSuccess");
+            if (success == null) {
+                return CasUserInfo.failed("cas_response_invalid", "CAS response has no authentication result");
             }
 
-            org.w3c.dom.Element success = (org.w3c.dom.Element) successNodes.item(0);
             CasUserInfo info = new CasUserInfo();
+            info.setCasUser(text(findFirst(success, "user")));
 
-            // 获取用户账号（通常是学号/工号）
-            org.w3c.dom.NodeList userNodes = success.getElementsByTagName("cas:user");
-            if (userNodes.getLength() > 0) {
-                info.setAccount(userNodes.item(0).getTextContent());
-            }
-
-            // 获取属性
-            org.w3c.dom.NodeList attrNodes = success.getElementsByTagName("cas:attributes");
-            if (attrNodes.getLength() > 0) {
-                org.w3c.dom.Element attrs = (org.w3c.dom.Element) attrNodes.item(0);
-                if (attrs.hasChildNodes()) {
-                    for (int i = 0; i < attrs.getChildNodes().getLength(); i++) {
-                        org.w3c.dom.Node child = attrs.getChildNodes().item(i);
-                        if (child.getNodeType() == org.w3c.dom.Node.ELEMENT_NODE) {
-                            String name = child.getNodeName();
-                            String value = child.getTextContent();
-                            info.getAttributes().put(name, value);
-                        }
+            Element attributes = findFirst(success, "attributes");
+            if (attributes != null) {
+                NodeList children = attributes.getChildNodes();
+                for (int i = 0; i < children.getLength(); i++) {
+                    Node child = children.item(i);
+                    if (child.getNodeType() != Node.ELEMENT_NODE) {
+                        continue;
+                    }
+                    String name = localName(child);
+                    String value = trim(child.getTextContent());
+                    if (!name.isEmpty() && !value.isEmpty()) {
+                        info.getAttributes().putIfAbsent(name, value);
                     }
                 }
             }
 
-            // 从 attributes 中提取常用字段
-            info.setName(info.getAttr("name"));
-            info.setEmail(info.getAttr("email"));
-            info.setMobile(info.getAttr("mobile"));
-            info.setDeptName(info.getAttr("deptName"));
-            info.setDeptCode(info.getAttr("deptCode"));
-            info.setType(info.getAttr("type"));
-            info.setTypeName(info.getAttr("typeName"));
-            info.setSsoAccount(info.getAttr("ssoAccount"));
-            info.setLocalAccount(info.getAttr("localAccount"));
-            info.setStaffNo(info.getAttr("staffNo"));
-            info.setStudentNo(info.getAttr("studentNo"));
-            info.setTel(info.getAttr("tel"));
-            info.setIdCard(info.getAttr("idCard"));
-
+            info.setLocalAccount(info.attr("localAccount"));
+            info.setStudentNo(info.attr("studentNo"));
+            info.setXh(info.attr("XH"));
+            info.setStaffNo(info.attr("staffNo"));
+            info.setGh(info.attr("GH"));
+            info.setAccount(info.attr("account"));
+            info.setSsoAccount(info.attr("ssoAccount"));
+            info.setXm(info.attr("XM"));
+            info.setName(first(info, "name", "XM"));
+            info.setEmail(info.attr("email"));
+            info.setSjc(info.attr("SJC"));
+            info.setMobile(first(info, "mobile", "SJC"));
+            info.setDwh(info.attr("DWH"));
+            info.setDeptCode(first(info, "deptCode", "DWH"));
+            info.setDeptName(info.attr("deptName"));
+            info.setTypeCode(info.attr("typeCode"));
+            info.setType(first(info, "type", "typeCode"));
+            info.setTypeName(info.attr("typeName"));
+            info.setTel(info.attr("tel"));
+            info.setIdCard(info.attr("idCard"));
             info.setSuccess(true);
+            log.info("CAS validation response succeeded: casUser={}, attributeKeys={}",
+                    info.getCasUser(), info.getAttributes().keySet());
             return info;
-
         } catch (Exception e) {
-            return CasUserInfo.failed("Failed to parse CAS response: " + e.getMessage());
+            log.warn("CAS response parsing failed: reason={}", e.getMessage());
+            return CasUserInfo.failed("cas_response_invalid", "invalid CAS response");
         }
+    }
+
+    private static Element findFirst(Node node, String expectedLocalName) {
+        NodeList children = node.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE
+                    && expectedLocalName.equals(localName(child))) {
+                return (Element) child;
+            }
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element nested = findFirst(child, expectedLocalName);
+                if (nested != null) {
+                    return nested;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String localName(Node node) {
+        String localName = node.getLocalName();
+        if (localName != null && !localName.isBlank()) {
+            return localName;
+        }
+        String nodeName = node.getNodeName();
+        int separator = nodeName.indexOf(':');
+        return separator >= 0 ? nodeName.substring(separator + 1) : nodeName;
+    }
+
+    private static String text(Element element) {
+        return element == null ? null : trim(element.getTextContent());
+    }
+
+    private static String trim(String value) {
+        return value == null ? null : value.trim();
+    }
+
+    private static String first(CasUserInfo info, String... names) {
+        for (String name : names) {
+            String value = info.attr(name);
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static String maskTicket(String ticket) {
+        if (ticket == null || ticket.isBlank()) {
+            return "<empty>";
+        }
+        return ticket.length() <= 12 ? ticket : ticket.substring(0, 12) + "...";
     }
 
     @Data
     public static class CasUserInfo {
         private boolean success;
-        private String account;         // 统一认证账户（学号/工号）
-        private String name;            // 姓名
-        private String email;           // 邮箱
-        private String mobile;          // 手机号
-        private String deptName;        // 部门名称
-        private String deptCode;        // 部门代码
-        private String type;            // 用户身份类型代码
-        private String typeName;        // 用户身份类型名称
-        private String ssoAccount;      // SSO 账号
-        private String localAccount;    // 本地账号
-        private String staffNo;         // 教工号
-        private String studentNo;       // 学号
-        private String tel;             // 电话
-        private String idCard;          // 身份证号
-        private Map<String, String> attributes = new HashMap<>();
+        private String errorCode;
         private String errorMessage;
+        private String account;
+        private String casUser;
+        private String ssoAccount;
+        private String localAccount;
+        private String studentNo;
+        private String xh;
+        private String staffNo;
+        private String gh;
+        private String name;
+        private String xm;
+        private String email;
+        private String mobile;
+        private String sjc;
+        private String deptCode;
+        private String dwh;
+        private String deptName;
+        private String type;
+        private String typeCode;
+        private String typeName;
+        private String tel;
+        private String idCard;
+        private Map<String, String> attributes = new LinkedHashMap<>();
 
-        private String getAttr(String key) {
-            return attributes.get(key);
+        private String attr(String name) {
+            return attributes.get(name);
         }
 
-        public static CasUserInfo failed(String message) {
+        private static CasUserInfo failed(String errorCode, String message) {
             CasUserInfo info = new CasUserInfo();
-            info.setSuccess(false);
+            info.setErrorCode(errorCode);
             info.setErrorMessage(message);
             return info;
         }

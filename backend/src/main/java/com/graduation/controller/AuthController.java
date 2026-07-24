@@ -8,27 +8,24 @@ import com.graduation.result.R;
 import com.graduation.service.CasService;
 import com.graduation.service.SysUserService;
 import com.graduation.vo.LoginVO;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.client.RestTemplate;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.nio.charset.StandardCharsets;
 import java.net.URLEncoder;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/auth")
 @RequiredArgsConstructor
+@Slf4j
 public class AuthController {
 
     private final AuthenticationManager authenticationManager;
@@ -36,21 +33,16 @@ public class AuthController {
     private final SysUserService sysUserService;
     private final CasService casService;
     private final CasProperties casProperties;
-    private final RestTemplate restTemplate;
-
-    @GetMapping("/debug-password")
-    public R<String> debugPassword(@RequestParam String password) {
-        String hash = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(password);
-        return R.ok(hash);
-    }
 
     @PostMapping("/login")
     public R<LoginVO> login(@RequestBody LoginDTO dto, HttpServletResponse response) {
+        log.info("Local login requested: username={}", dto.getUsername());
         try {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(dto.getUsername(), dto.getPassword()));
             SysUser user = sysUserService.getByUsername(dto.getUsername());
             if (user == null || user.getStatus() != 1) {
+                log.warn("Local login rejected: username={}, reason=user_not_found_or_disabled", dto.getUsername());
                 return R.fail("账户不存在或已被禁用");
             }
 
@@ -91,8 +83,10 @@ public class AuthController {
                 SysUser advisor = sysUserService.getById(user.getAdvisorId());
                 vo.setAdvisorName(advisor != null ? advisor.getRealName() : null);
             }
+            log.info("Local login succeeded: username={}", user.getUsername());
             return R.ok(vo);
         } catch (Exception e) {
+            log.warn("Local login failed: username={}, reason={}", dto.getUsername(), e.getClass().getSimpleName());
             return R.fail("用户名或密码错误");
         }
     }
@@ -105,40 +99,43 @@ public class AuthController {
     public void casCallback(@RequestParam(required = false) String ticket,
                             @RequestParam(required = false) String error,
                             HttpServletResponse response) throws Exception {
+        log.info("CAS callback received: ticket={}, error={}", maskTicket(ticket), error);
         if (error != null) {
-            // CAS 认证失败
-            String redirectUrl = "http://localhost:5173/login?error=" + error;
-            response.sendRedirect(redirectUrl);
+            log.warn("CAS callback rejected: reason=cas_login_failed, error={}", error);
+            redirect(response, "cas_login_failed", null);
             return;
         }
 
-        if (ticket == null || ticket.isEmpty()) {
-            String redirectUrl = "http://localhost:5173/login?error=no_ticket";
-            response.sendRedirect(redirectUrl);
+        if (ticket == null || ticket.isBlank()) {
+            log.warn("CAS callback rejected: reason=no_ticket");
+            redirect(response, "no_ticket", null);
             return;
         }
 
         try {
-            // 1. 向 CAS 服务器验证 ticket
             CasService.CasUserInfo casUserInfo = casService.validateTicket(ticket);
             if (!casUserInfo.isSuccess()) {
-                response.sendRedirect("http://localhost:5173/login?error=cas_validation_failed");
+                log.warn("CAS ticket validation failed: ticket={}, errorCode={}, message={}",
+                        maskTicket(ticket), casUserInfo.getErrorCode(), casUserInfo.getErrorMessage());
+                redirect(response, casUserInfo.getErrorCode(), null);
                 return;
             }
 
-            // 2. 根据 CAS 返回的 account（学号/工号）查找本地用户
-            String account = casUserInfo.getAccount();
-            SysUser user = sysUserService.getByUsername(account);
+            log.info("CAS ticket validation succeeded: ticket={}, candidates={}",
+                    maskTicket(ticket), candidates(casUserInfo));
+            SysUser user = findLocalUser(casUserInfo);
             if (user == null) {
-                response.sendRedirect("http://localhost:5173/login?error=user_not_found&account=" + account);
+                log.warn("CAS local user not found: ticket={}, candidates={}",
+                        maskTicket(ticket), candidates(casUserInfo));
+                redirect(response, "user_not_found", firstCandidate(casUserInfo));
                 return;
             }
             if (user.getStatus() != 1) {
-                response.sendRedirect("http://localhost:5173/login?error=user_disabled");
+                log.warn("CAS local user disabled: ticket={}, username={}", maskTicket(ticket), user.getUsername());
+                redirect(response, "user_disabled", null);
                 return;
             }
 
-            // 3. 同步 CAS 返回的用户信息到本地
             if (casUserInfo.getName() != null && !casUserInfo.getName().isEmpty()) {
                 user.setRealName(casUserInfo.getName());
             }
@@ -150,36 +147,22 @@ public class AuthController {
             }
             sysUserService.updateById(user);
 
-            // 4. 生成 JWT
-            String token = generateTokenForUser(user);
-
-            // 5. 重定向到前端登录页，带上 token（前端会存 localStorage 并跳转首页）
-            String redirectUrl = "http://localhost:5173/login?token=" + token;
-            response.sendRedirect(redirectUrl);
+            String token = jwtUtil.generateToken(user.getUsername(), user.getRoleCodes());
+            log.info("CAS login succeeded: ticket={}, username={}", maskTicket(ticket), user.getUsername());
+            redirect(response, "", token);
 
         } catch (Exception e) {
-            response.sendRedirect("http://localhost:5173/login?error=cas_exception");
+            log.error("CAS callback failed unexpectedly: ticket={}", maskTicket(ticket), e);
+            redirect(response, "cas_response_invalid", null);
         }
     }
 
-    /**
-     * 为用户生成 JWT token 字符串
-     */
-    private String generateTokenForUser(SysUser user) {
-        List<String> rolePriority = Arrays.asList("COLLEGE_ADMIN", "DEPT_ADMIN", "TEACHER", "STUDENT");
-        String highestRole = null;
-        if (user.getRoleCodes() != null && !user.getRoleCodes().isEmpty()) {
-            for (String priorityRole : rolePriority) {
-                for (String userRole : user.getRoleCodes().split(",")) {
-                    if (priorityRole.equals(userRole.trim())) {
-                        highestRole = priorityRole;
-                        break;
-                    }
-                }
-                if (highestRole != null) break;
-            }
-        }
-        return jwtUtil.generateToken(user.getUsername(), user.getRoleCodes());
+    @GetMapping("/cas/login")
+    public void casLogin(HttpServletResponse response) throws Exception {
+        String loginUrl = casProperties.getLoginUrl()
+                + "?service=" + encode(casProperties.getServiceUrl());
+        log.info("CAS login redirect: loginUrl={}, serviceUrl={}", casProperties.getLoginUrl(), casProperties.getServiceUrl());
+        response.sendRedirect(loginUrl);
     }
 
     /**
@@ -188,69 +171,8 @@ public class AuthController {
     @GetMapping("/cas-logout-url")
     public R<String> getCasLogoutUrl() {
         String serviceUrl = casProperties.getLogoutUrl()
-                + "?service=" + getFrontendBaseUrl();
+                + "?service=" + encode(casProperties.getFrontendLoginUrl());
         return R.ok(serviceUrl);
-    }
-
-    /**
-     * CAS 调试接口：手动传入 ticket，查看 CAS 返回的原始 XML 和解析结果
-     * 用于排查 XML 解析问题、了解 CAS 返回的数据结构
-     */
-    @GetMapping("/cas-debug")
-    public Map<String, Object> casDebug(@RequestParam String ticket) {
-        Map<String, Object> result = new HashMap<>();
-
-        // 1. 构建请求 URL
-        String serviceUrl = getCurrentServiceUrl();
-        String encodedService = URLEncoder.encode(serviceUrl, StandardCharsets.UTF_8);
-        String serviceValidateUrl = casProperties.getValidateUrl()
-                + "?ticket=" + ticket
-                + "&service=" + encodedService;
-        result.put("requestUrl", serviceValidateUrl);
-
-        // 2. 调用 CAS 服务器，获取原始 XML
-        try {
-            ResponseEntity<String> response = restTemplate.getForEntity(serviceValidateUrl, String.class);
-            String rawXml = response.getBody() != null ? response.getBody() : "(空响应)";
-            result.put("rawResponse", rawXml);
-            result.put("statusCode", response.getStatusCode().value());
-
-            // 3. 用 CasService 解析
-            CasService.CasUserInfo userInfo = casService.validateTicket(ticket, serviceUrl);
-            result.put("parsedSuccess", userInfo.isSuccess());
-            result.put("parsedAccount", userInfo.getAccount());
-            result.put("parsedName", userInfo.getName());
-            result.put("parsedEmail", userInfo.getEmail());
-            result.put("parsedMobile", userInfo.getMobile());
-            result.put("parsedDeptName", userInfo.getDeptName());
-            result.put("parsedType", userInfo.getType());
-            result.put("parsedTypeName", userInfo.getTypeName());
-            result.put("parsedAttributes", userInfo.getAttributes());
-            if (!userInfo.isSuccess()) {
-                result.put("errorMessage", userInfo.getErrorMessage());
-            }
-        } catch (Exception e) {
-            result.put("error", e.getClass().getSimpleName() + ": " + e.getMessage());
-        }
-
-        return result;
-    }
-
-    /**
-     * 获取当前服务的完整 URL（用于 CAS service 参数）
-     */
-    private String getCurrentServiceUrl() {
-        ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-        if (attrs != null) {
-            HttpServletRequest req = attrs.getRequest();
-            String scheme = req.getScheme();
-            String serverName = req.getServerName();
-            int serverPort = req.getServerPort();
-            String contextPath = req.getContextPath();
-            String portStr = (serverPort == 80 || serverPort == 443) ? "" : ":" + serverPort;
-            return scheme + "://" + serverName + portStr + contextPath + "/auth/cas-callback";
-        }
-        return "http://localhost:8080/api/auth/cas-callback";
     }
 
     @GetMapping("/info")
@@ -267,15 +189,81 @@ public class AuthController {
         vo.setUsername(user.getUsername());
         vo.setRealName(user.getRealName());
         vo.setRoles(user.getRoleCodes());
+        vo.setUserType(highestRole(user.getRoleCodes()));
         vo.setGrade(user.getGrade());
         vo.setAdvisorId(user.getAdvisorId());
         return R.ok(vo);
     }
 
-    /**
-     * 获取前端基础 URL（用于 CAS service 参数）
-     */
-    private String getFrontendBaseUrl() {
-        return "http://localhost:5173";
+    private String highestRole(String roleCodes) {
+        List<String> rolePriority = Arrays.asList("COLLEGE_ADMIN", "DEPT_ADMIN", "TEACHER", "STUDENT");
+        if (roleCodes == null || roleCodes.isEmpty()) {
+            return null;
+        }
+        for (String priorityRole : rolePriority) {
+            for (String userRole : roleCodes.split(",")) {
+                if (priorityRole.equals(userRole.trim())) {
+                    return priorityRole;
+                }
+            }
+        }
+        return null;
+    }
+
+    private SysUser findLocalUser(CasService.CasUserInfo info) {
+        for (String candidate : candidates(info)) {
+            SysUser user = sysUserService.getByUsername(candidate);
+            if (user != null) {
+                return user;
+            }
+        }
+        return null;
+    }
+
+    private String firstCandidate(CasService.CasUserInfo info) {
+        return candidates(info).stream().findFirst().orElse(null);
+    }
+
+    private Set<String> candidates(CasService.CasUserInfo info) {
+        Set<String> candidates = new LinkedHashSet<>();
+        addCandidate(candidates, info.getLocalAccount());
+        addCandidate(candidates, info.getStudentNo());
+        addCandidate(candidates, info.getXh());
+        addCandidate(candidates, info.getStaffNo());
+        addCandidate(candidates, info.getGh());
+        addCandidate(candidates, info.getAccount());
+        addCandidate(candidates, info.getSsoAccount());
+        addCandidate(candidates, info.getCasUser());
+        return candidates;
+    }
+
+    private void addCandidate(Set<String> candidates, String value) {
+        if (value != null && !value.isBlank()) {
+            candidates.add(value.trim());
+        }
+    }
+
+    private void redirect(HttpServletResponse response, String error, String account) throws Exception {
+        StringBuilder url = new StringBuilder(casProperties.getFrontendLoginUrl());
+        if (error != null && !error.isBlank()) {
+            url.append("?error=").append(encode(error));
+            if (account != null && !account.isBlank()) {
+                url.append("&account=").append(encode(account));
+            }
+        } else {
+            url.append("?token=").append(encode(account));
+        }
+        response.sendRedirect(url.toString());
+    }
+
+    private String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    private String maskTicket(String ticket) {
+        if (ticket == null || ticket.isBlank()) {
+            return "<empty>";
+        }
+        return ticket.length() <= 12 ? ticket : ticket.substring(0, 12) + "...";
     }
 }
