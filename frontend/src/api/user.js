@@ -31,3 +31,23 @@ export function updateUserStatus(id, status) {
 export function updateAdvisor(userId, advisorId) {
   return request({ url: '/user/advisor', method: 'put', params: { userId, advisorId } })
 }
+
+export function importUsers(file, roleType) {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('roleType', roleType)
+  return request({ url: '/user/import', method: 'post', data: formData, headers: { 'Content-Type': 'multipart/form-data' } })
+}
+
+export function getImportResult(taskId) {
+  return request({ url: `/user/import/result/${taskId}`, method: 'get' })
+}
+
+export function downloadTemplate(roleType) {
+  return request({
+    url: '/user/import/template',
+    method: 'get',
+    params: { roleType },
+    responseType: 'blob'
+  })
+}

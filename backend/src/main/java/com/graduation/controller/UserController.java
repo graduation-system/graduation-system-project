@@ -6,13 +6,20 @@ import com.graduation.entity.SysUser;
 import com.graduation.result.PageResult;
 import com.graduation.result.R;
 import com.graduation.service.SysUserService;
+import com.graduation.vo.UserImportResultVO;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/user")
@@ -46,7 +53,7 @@ public class UserController {
     @PostMapping
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> create(@RequestBody SysUser user) {
-        user.setPassword(passwordEncoder.encode(user.getPassword() != null ? user.getPassword() : "123456"));
+        user.setPassword(passwordEncoder.encode(user.getPassword() != null ? user.getPassword() : "admin123"));
         user.setStatus(1);
         user.setCreateTime(LocalDateTime.now());
         return userService.save(user) ? R.ok() : R.fail();
@@ -88,5 +95,31 @@ public class UserController {
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> updateAdvisor(@RequestParam Long userId, @RequestParam(required = false) Long advisorId) {
         return userService.updateAdvisor(userId, advisorId) ? R.ok() : R.fail();
+    }
+
+    @PostMapping("/import")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<Map<String, String>> importUsers(@RequestParam("file") MultipartFile file,
+                                               @RequestParam("roleType") String roleType) {
+        String taskId = userService.startImportTask(file, roleType);
+        Map<String, String> result = new HashMap<>();
+        result.put("taskId", taskId);
+        return R.ok(result);
+    }
+
+    @GetMapping("/import/result/{taskId}")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<UserImportResultVO> getImportResult(@PathVariable String taskId) {
+        UserImportResultVO result = userService.getImportResult(taskId);
+        if (result == null) {
+            return R.fail("任务不存在或已过期");
+        }
+        return R.ok(result);
+    }
+
+    @GetMapping("/import/template")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public void downloadTemplate(@RequestParam(defaultValue = "STUDENT") String roleType, HttpServletResponse response) throws IOException {
+        userService.downloadTemplate(roleType, response);
     }
 }

@@ -3,7 +3,10 @@
     <template #header>
       <div class="card-header">
         <span>用户管理</span>
-        <el-button type="primary" @click="handleAdd">新增用户</el-button>
+        <div>
+          <el-button type="primary" @click="handleAdd">新增用户</el-button>
+          <el-button type="success" @click="importDialogVisible = true">批量导入</el-button>
+        </div>
       </div>
     </template>
 
@@ -134,13 +137,103 @@
         <el-button type="primary" @click="handleSubmit">确定</el-button>
       </template>
     </el-dialog>
+
+    <!-- 批量导入对话框 -->
+    <el-dialog v-model="importDialogVisible" title="批量导入用户" width="600px" destroy-on-close>
+      <div v-if="!importResult">
+        <el-form :model="importForm" label-width="80px">
+          <el-form-item label="导入角色" required>
+            <el-radio-group v-model="importForm.roleType" @change="onRoleChange">
+              <el-radio label="STUDENT">学生</el-radio>
+              <el-radio label="TEACHER">教师</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="选择文件" required>
+            <el-upload
+              class="upload-demo"
+              drag
+              :auto-upload="false"
+              :on-change="handleFileChange"
+              :show-file-list="true"
+              accept=".xlsx,.xls"
+            >
+              <el-icon class="el-icon--upload"><upload /></el-icon>
+              <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em></div>
+              <template #tip>
+                <div class="el-upload__tip">仅支持 .xlsx / .xls 格式的Excel文件</div>
+              </template>
+            </el-upload>
+          </el-form-item>
+        </el-form>
+        <div style="margin-top: 16px; padding: 12px; background: #f5f7fa; border-radius: 4px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <p style="font-weight: 600; margin: 0;">Excel模板说明：</p>
+            <el-button type="primary" link size="small" @click="handleDownloadTemplate">
+              <el-icon><Download /></el-icon> 下载{{ roleLabel }}模板
+            </el-button>
+          </div>
+          <ul style="margin: 0; padding-left: 20px; font-size: 13px; color: #606266;">
+            <li>第一行为表头，数据从第二行开始</li>
+            <li>必填列：用户名、姓名、所属机构</li>
+            <template v-if="importForm.roleType === 'STUDENT'">
+              <li>可选填：性别、手机号、邮箱、年级、导师姓名（需在系统中已存在）</li>
+            </template>
+            <template v-else>
+              <li>可选填：性别、手机号、邮箱</li>
+            </template>
+            <li>默认密码：admin123</li>
+          </ul>
+        </div>
+      </div>
+
+      <div v-else>
+        <div v-if="importResult.status === 'PROCESSING'" class="import-progress">
+          <el-progress type="spinner" :percentage="0" style="width: 60px; height: 60px; margin: 0 auto;" />
+          <p style="text-align: center; margin-top: 16px;">正在导入中，请稍候...</p>
+        </div>
+        <div v-else>
+          <div class="import-result-summary">
+            <div class="summary-item">
+              <span class="label">总条数</span>
+              <span class="value">{{ importResult.totalCount }}</span>
+            </div>
+            <div class="summary-item success">
+              <span class="label">成功</span>
+              <span class="value">{{ importResult.successCount }}</span>
+            </div>
+            <div class="summary-item error">
+              <span class="label">失败</span>
+              <span class="value">{{ importResult.failedCount }}</span>
+            </div>
+          </div>
+          <div v-if="importResult.failedRows && importResult.failedRows.length > 0" style="margin-top: 16px;">
+            <p style="font-weight: 600; margin-bottom: 8px;">失败详情：</p>
+            <el-table :data="importResult.failedRows" size="small" border>
+              <el-table-column prop="rowNumber" label="行号" width="80" />
+              <el-table-column prop="reason" label="失败原因" />
+            </el-table>
+          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <template v-if="!importResult">
+          <el-button @click="importDialogVisible = false">取消</el-button>
+          <el-button type="primary" :disabled="!importForm.file" @click="handleImport">开始导入</el-button>
+        </template>
+        <template v-else>
+          <el-button @click="closeImportDialog">关闭</el-button>
+        </template>
+      </template>
+    </el-dialog>
   </el-card>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getUserPage, createUser, updateUser, deleteUser, updateUserStatus, updateAdvisor, getUserList } from '@/api/user'
+import { Upload, Download } from '@element-plus/icons-vue'
+import { getUserPage, createUser, updateUser, deleteUser, updateUserStatus, updateAdvisor, getUserList, importUsers, getImportResult, downloadTemplate } from '@/api/user'
 import { getOrgTree } from '@/api/org'
 
 const loading = ref(false)
@@ -165,6 +258,81 @@ const rules = {
 }
 
 const roleMap = { STUDENT: '学生', TEACHER: '教师', DEPT_ADMIN: '系管理员', COLLEGE_ADMIN: '学院管理员' }
+
+const importDialogVisible = ref(false)
+const importForm = reactive({ roleType: 'STUDENT', file: null })
+const importResult = ref(null)
+let pollInterval = null
+
+const roleLabel = computed(() => importForm.roleType === 'STUDENT' ? '学生' : '教师')
+
+function onRoleChange() {
+  importResult.value = null
+}
+
+async function handleDownloadTemplate() {
+  try {
+    const blob = await downloadTemplate(importForm.roleType)
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = importForm.roleType === 'STUDENT' ? '学生导入模板.xlsx' : '教师导入模板.xlsx'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+  } catch (e) {
+    ElMessage.error('下载模板失败')
+  }
+}
+
+function handleFileChange(file) {
+  importForm.file = file.raw
+}
+
+async function handleImport() {
+  if (!importForm.file) {
+    ElMessage.warning('请选择要导入的文件')
+    return
+  }
+  try {
+    const res = await importUsers(importForm.file, importForm.roleType)
+    importResult.value = { status: 'PROCESSING' }
+    pollImportResult(res.taskId)
+  } catch (e) {
+    ElMessage.error('上传失败：' + (e?.response?.data?.msg || '未知错误'))
+  }
+}
+
+function pollImportResult(taskId) {
+  pollInterval = setInterval(async () => {
+    try {
+      const res = await getImportResult(taskId)
+      importResult.value = res
+      if (res.status !== 'PROCESSING') {
+        clearInterval(pollInterval)
+        if (res.successCount > 0) {
+          ElMessage.success(`导入成功，共导入 ${res.successCount} 条数据`)
+        }
+      }
+    } catch (e) {
+      clearInterval(pollInterval)
+      ElMessage.error('获取导入结果失败')
+    }
+  }, 2000)
+}
+
+function closeImportDialog() {
+  if (pollInterval) {
+    clearInterval(pollInterval)
+    pollInterval = null
+  }
+  importDialogVisible.value = false
+  importForm.file = null
+  importForm.roleType = 'STUDENT'
+  importResult.value = null
+  loadData()
+}
 
 async function loadTeachers() {
   try { teachers.value = await getUserList({ roleType: 'TEACHER' }) } catch (e) { /* silent */ }
@@ -327,5 +495,35 @@ onMounted(loadData)
   display: flex;
   justify-content: flex-end;
   margin-top: 16px;
+}
+.import-result-summary {
+  display: flex;
+  gap: 24px;
+}
+.summary-item {
+  text-align: center;
+  padding: 12px 24px;
+  background: #f5f7fa;
+  border-radius: 8px;
+  .label {
+    display: block;
+    font-size: 13px;
+    color: #909399;
+    margin-bottom: 4px;
+  }
+  .value {
+    font-size: 24px;
+    font-weight: 700;
+    color: #606266;
+  }
+  &.success .value {
+    color: #67c23a;
+  }
+  &.error .value {
+    color: #f56c6c;
+  }
+}
+.import-progress {
+  padding: 40px 0;
 }
 </style>
