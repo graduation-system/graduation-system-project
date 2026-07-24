@@ -20,6 +20,13 @@
           <el-option label="2022" value="2022" />
         </el-select>
       </el-form-item>
+      <el-form-item label="状态">
+        <el-select v-model="searchForm.status" placeholder="全部状态" clearable style="width: 120px;">
+          <el-option label="未分配" :value="0" />
+          <el-option label="已分配" :value="1" />
+          <el-option label="已公示" :value="2" />
+        </el-select>
+      </el-form-item>
       <el-form-item>
         <el-button type="primary" @click="loadData">查询</el-button>
       </el-form-item>
@@ -70,7 +77,7 @@ import { getAssignmentPage, publicize } from '@/api/assignment'
 const loading = ref(false)
 const tableData = ref([])
 
-const searchForm = reactive({ grade: '', studentName: '', studentNo: '' })
+const searchForm = reactive({ grade: '', studentName: '', studentNo: '', status: null })
 
 const pagination = reactive({ current: 1, size: 10, total: 0 })
 
@@ -100,6 +107,7 @@ async function loadData() {
     if (searchForm.grade) params.grade = searchForm.grade
     if (searchForm.studentName) params.studentName = searchForm.studentName
     if (searchForm.studentNo) params.studentNo = searchForm.studentNo
+    if (searchForm.status !== null) params.status = searchForm.status
     const res = await getAssignmentPage(params)
     tableData.value = res.records || []
     pagination.total = res.total || 0

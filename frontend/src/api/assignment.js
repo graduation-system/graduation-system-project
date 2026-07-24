@@ -16,6 +16,10 @@ export function getAssignmentPage(params) {
   return request({ url: '/assignment/page', method: 'get', params })
 }
 
+export function getStudentAssignmentPage(params) {
+  return request({ url: '/assignment/student-page', method: 'get', params })
+}
+
 export function autoAssign() {
   return request({ url: '/assignment/auto-assign', method: 'post' })
 }

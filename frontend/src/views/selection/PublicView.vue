@@ -49,7 +49,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { getAssignmentPage } from '@/api/assignment'
+import { getStudentAssignmentPage } from '@/api/assignment'
 
 const loading = ref(false)
 const allPublicized = ref([])
@@ -62,7 +62,7 @@ let _currentPage = 1
 async function loadData() {
   loading.value = true
   try {
-    const res = await getAssignmentPage({ current: 1, size: 1000 })
+    const res = await getStudentAssignmentPage({ current: 1, size: 1000 })
     console.log('[PublicView] raw response:', res)
     console.log('[PublicView] res.records:', res?.records)
     console.log('[PublicView] filtered count:', (res?.records || []).filter(r => r.status === 2).length)

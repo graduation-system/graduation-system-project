@@ -7,7 +7,18 @@
         <el-input v-model="searchForm.userName" placeholder="姓名" clearable />
       </el-form-item>
       <el-form-item label="操作类型">
-        <el-input v-model="searchForm.operationType" placeholder="操作类型" clearable />
+        <el-select v-model="searchForm.operationType" placeholder="全部" clearable style="width: 160px;">
+          <el-option label="志愿选择" value="志愿选择" />
+          <el-option label="确认录取" value="确认录取" />
+          <el-option label="拒绝录取" value="拒绝录取" />
+          <el-option label="手动分配" value="手动分配" />
+          <el-option label="课题提交" value="课题提交" />
+          <el-option label="课题审核" value="课题审核" />
+          <el-option label="课题删除" value="课题删除" />
+          <el-option label="教师资格提交" value="教师资格提交" />
+          <el-option label="教师资格审核" value="教师资格审核" />
+          <el-option label="数据导出" value="数据导出" />
+        </el-select>
       </el-form-item>
       <el-form-item>
         <el-button type="primary" @click="handleSearch">查询</el-button>

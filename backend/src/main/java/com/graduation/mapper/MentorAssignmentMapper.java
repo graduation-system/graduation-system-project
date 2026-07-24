@@ -15,6 +15,6 @@ public interface MentorAssignmentMapper extends BaseMapper<MentorAssignment> {
     int countByTeacherId(@Param("teacherId") Long teacherId);
 
     List<Map<String, Object>> selectAssignmentPage(@Param("grade") String grade,
-                              @Param("phase") String phase, @Param("studentName") String studentName,
+                              @Param("phase") String phase, @Param("status") Integer status, @Param("studentName") String studentName,
                               @Param("studentNo") String studentNo);
 }
