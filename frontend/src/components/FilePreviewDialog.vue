@@ -5,7 +5,7 @@
       <el-button type="primary" size="small" @click="handleDownload">下载</el-button>
     </div>
     
-    <div v-if="fileUrl" class="preview-container">
+    <div v-if="isImage || isPdf ? !!previewUrl : true" class="preview-container">
       <div v-if="isImage" class="image-preview">
         <img :src="previewUrl" :alt="fileName" class="preview-image" />
       </div>

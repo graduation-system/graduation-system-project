@@ -234,15 +234,6 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             return "PHASE4";
         }
 
-        // 如果学生已经有志愿记录，不再推进阶段
-        LambdaQueryWrapper<StudentSelection> hasSelectionWrapper = new LambdaQueryWrapper<>();
-        hasSelectionWrapper.eq(StudentSelection::getStudentId, studentId);
-        long selectionCount = count(hasSelectionWrapper);
-        if (selectionCount > 0) {
-            log.info("getCurrentPhase: studentId={} 已有{}条志愿记录，锁定当前阶段", studentId, selectionCount);
-            return "currentPhase";
-        }
-
         boolean isDoubleInnovation = student.getIsDoubleInnovation() != null && student.getIsDoubleInnovation() == 1;
         boolean hasAdvisor = student.getAdvisorId() != null;
         String grade = student.getGrade();
@@ -250,17 +241,19 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         log.info("getCurrentPhase: studentId={}, grade={}, isDoubleInnovation={}, hasAdvisor={}",
                 studentId, grade, isDoubleInnovation, hasAdvisor);
 
+        String result = "PHASE4";
+
         if (isDoubleInnovation || hasAdvisor) {
             String nodeCode = buildNodeCode("SELECTION_P1", grade);
             boolean open = isNodeOpen(nodeCode, grade);
             log.info("getCurrentPhase: PHASE1, nodeCode={}, grade={}, isOpen={}", nodeCode, grade, open);
-            return "PHASE1";
+            result = "PHASE1";
         }
 
         List<StudentSelection> list = studentSelectionMapper.selectList(new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStudentId, studentId));
 
         if(list==null || list.isEmpty()) {
-            return "PHASE3";
+            result = "PHASE3";
         }
 
         List<Integer> statusList = list.stream().map(StudentSelection::getStatus).toList();
@@ -278,17 +271,17 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             String nodeCode = buildNodeCode("SELECTION_P2", grade);
             boolean open = isNodeOpen(nodeCode, grade);
             log.info("getCurrentPhase: PHASE2, nodeCode={}, grade={}, isOpen={}", nodeCode, grade, open);
-            return "PHASE2";
+            result = "PHASE2";
         }
 
         if(!isDoubleInnovation && !hasAdvisor && !flag) {
             String nodeCode = buildNodeCode("SELECTION_P3", grade);
             boolean open = isNodeOpen(nodeCode, grade);
             log.info("getCurrentPhase: PHASE3, nodeCode={}, grade={}, isOpen={}", nodeCode, grade, open);
-            return "PHASE3";
+            result = "PHASE3";
         }
 
-        return "PHASE4";
+        return result;
     }
 
     private String buildNodeCode(String baseCode, String grade) {
@@ -308,7 +301,7 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     public boolean canSelect(Long studentId) {
         SysUser student = sysUserMapper.selectById(studentId);
         if (student == null) {
-            log.warn("canSelect: 学生不存在, studentId={}", studentId);
+            log.info("[CAN-SELECT] studentId={} NOT FOUND", studentId);
             return false;
         }
 
@@ -316,8 +309,10 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(StudentSelection::getStudentId, studentId);
         long count = count(wrapper);
+        log.info("[CAN-SELECT] studentId={}, grade={}, isDoubleInnovation={}, advisorId={}, existingSelectionCount={}",
+                studentId, student.getGrade(), student.getIsDoubleInnovation(), student.getAdvisorId(), count);
         if (count > 0) {
-            log.info("canSelect: studentId={} 已有{}条志愿记录，锁定不可选", studentId, count);
+            log.info("[CAN-SELECT] studentId={} has {} selections, returning false", studentId, count);
             return false;
         }
 
@@ -325,17 +320,17 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         boolean hasAdvisor = student.getAdvisorId() != null;
         String grade = student.getGrade();
 
-        log.info("canSelect: studentId={}, grade={}, isDoubleInnovation={}, hasAdvisor={}",
-                studentId, grade, isDoubleInnovation, hasAdvisor);
-
         String nodeCode;
         if (isDoubleInnovation || hasAdvisor) {
             nodeCode = buildNodeCode("SELECTION_P1", grade);
         } else {
-            nodeCode = buildNodeCode("SELECTION_P2", grade);
+            // 非双创无导师学生，优先检查PHASE3，否则检查PHASE2
+            String p3Code = buildNodeCode("SELECTION_P3", grade);
+            nodeCode = isNodeOpen(p3Code, grade) ? p3Code : buildNodeCode("SELECTION_P2", grade);
         }
+        log.info("[CAN-SELECT] checking node: nodeCode='{}', grade='{}'", nodeCode, grade);
         boolean open = isNodeOpen(nodeCode, grade);
-        log.info("canSelect: nodeCode={}, grade={}, isOpen={}", nodeCode, grade, open);
+        log.info("[CAN-SELECT] nodeCode='{}', isNodeOpen={}, returning {}", nodeCode, open, open);
         return open;
     }
 
@@ -349,30 +344,42 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     public String getCanSelectReason(Long studentId) {
         SysUser student = sysUserMapper.selectById(studentId);
         if (student == null) {
+            log.info("[CAN-REASON] studentId={} NOT FOUND", studentId);
             return "closed";
         }
 
-        // 检查是否已提交过志愿 → 锁定
-        LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(StudentSelection::getStudentId, studentId);
-        if (count(wrapper) > 0) {
-            return "submitted";
-        }
-
-        // 检查当前阶段对应的时间节点是否开放
         boolean isDoubleInnovation = student.getIsDoubleInnovation() != null && student.getIsDoubleInnovation() == 1;
         boolean hasAdvisor = student.getAdvisorId() != null;
         String grade = student.getGrade();
 
+        log.info("[CAN-REASON] studentId={}, grade={}, isDoubleInnovation={}, advisorId={}",
+                studentId, grade, isDoubleInnovation, hasAdvisor);
+
+        // 检查是否已提交过志愿 → 锁定
+        LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(StudentSelection::getStudentId, studentId);
+        long count = count(wrapper);
+        log.info("[CAN-REASON] existingSelectionCount={}", count);
+        if (count > 0) {
+            log.info("[CAN-REASON] studentId={} has selections, returning 'submitted'", studentId);
+            return "submitted";
+        }
+
+        // 检查当前阶段对应的时间节点是否开放
         String nodeCode;
         if (isDoubleInnovation || hasAdvisor) {
             nodeCode = buildNodeCode("SELECTION_P1", grade);
+            log.info("[CAN-REASON] user is innovator/has-advisor, checking P1: {}", nodeCode);
         } else {
             // 非双创无导师学生，优先检查PHASE3
             String p3Code = buildNodeCode("SELECTION_P3", grade);
-            nodeCode = isNodeOpen(p3Code, grade) ? p3Code : buildNodeCode("SELECTION_P2", grade);
+            boolean p3Open = isNodeOpen(p3Code, grade);
+            log.info("[CAN-REASON] ordinary user, P3={} isOpen={}, P2={}", p3Code, p3Open, buildNodeCode("SELECTION_P2", grade));
+            nodeCode = p3Open ? p3Code : buildNodeCode("SELECTION_P2", grade);
         }
-        if (!isNodeOpen(nodeCode, grade)) {
+        boolean open = isNodeOpen(nodeCode, grade);
+        log.info("[CAN-REASON] final nodeCode='{}', isNodeOpen={}, returning {}", nodeCode, open, open ? null : "closed");
+        if (!open) {
             return "closed";
         }
         return null;

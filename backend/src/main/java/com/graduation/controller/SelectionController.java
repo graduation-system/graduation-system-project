@@ -79,9 +79,15 @@ public class SelectionController {
     @PreAuthorize("hasAnyAuthority('STUDENT')")
     public R<Map<String, Object>> myPhase(Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
+        log.info("[MY-PHASE-START] userId={}, username={}, grade={}, isDoubleInnovation={}, advisorId={}",
+                user.getId(), user.getUsername(), user.getGrade(), user.getIsDoubleInnovation(), user.getAdvisorId());
+
         String phase = selectionService.getCurrentPhase(user.getId());
         boolean canSelect = selectionService.canSelect(user.getId());
         String reason = selectionService.getCanSelectReason(user.getId());
+
+        log.info("[MY-PHASE-RESULT] userId={}, phase={}, canSelect={}, reason={}", user.getId(), phase, canSelect, reason);
+
         Map<String, Object> result = new java.util.HashMap<>();
         result.put("phase", phase);
         result.put("canSelect", canSelect);
@@ -99,6 +105,8 @@ public class SelectionController {
         }
         return R.ok(result);
     }
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SelectionController.class);
 
     private String getPhaseLabel(String phase) {
         switch (phase) {

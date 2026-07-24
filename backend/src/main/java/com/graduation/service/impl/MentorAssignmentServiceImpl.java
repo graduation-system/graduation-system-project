@@ -91,8 +91,8 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
             assignment.setTopicName(selection.getTopicName());
             assignment.setTeacherId(selection.getTeacherId());
             assignment.setTeacherName(selection.getTeacherName());
-            assignment.setAssignmentPhase("auto");
-            assignment.setAssignMethod("AUTO");
+            assignment.setAssignmentPhase("PHASE4");
+            assignment.setAssignMethod("MANUAL");
             assignment.setStatus(1);
             assignment.setIsPublicized(0);
             saveOrUpdate(assignment);

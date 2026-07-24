@@ -83,8 +83,26 @@ public class QualificationController {
         return R.ok(qualificationService.list(wrapper));
     }
 
+    private static final Path ATTACHMENT_BASE_DIR;
+
+    static {
+        try {
+            ATTACHMENT_BASE_DIR = Paths.get(System.getProperty("user.dir"))
+                    .resolve("uploads/attachments")
+                    .normalize()
+                    .toAbsolutePath();
+            if (!Files.exists(ATTACHMENT_BASE_DIR)) {
+                Files.createDirectories(ATTACHMENT_BASE_DIR);
+            }
+            System.out.println("[UPLOAD] 附件存储目录: " + ATTACHMENT_BASE_DIR);
+        } catch (IOException e) {
+            throw new RuntimeException("初始化附件目录失败", e);
+        }
+    }
+
     @PostMapping("/upload-attachment")
     public R<String> uploadAttachment(@RequestParam("file") MultipartFile file) throws IOException {
+        log.info("[UPLOAD] 收到上传请求: filename={}, size={}", file.getOriginalFilename(), file.getSize());
         if (file.isEmpty()) {
             return R.fail("文件不能为空");
         }
@@ -94,50 +112,26 @@ public class QualificationController {
             ext = originalFilename.substring(originalFilename.lastIndexOf("."));
         }
         String newFilename = UUID.randomUUID().toString().replace("-", "") + ext;
-        String uploadDir = System.getProperty("catalina.home") != null
-                ? System.getProperty("catalina.home") + "/uploads/attachments"
-                : "uploads/attachments";
-        Path uploadPath = Paths.get(uploadDir);
-        if (!Files.exists(uploadPath)) {
-            Files.createDirectories(uploadPath);
-        }
-        Path filePath = uploadPath.resolve(newFilename);
+        Path filePath = ATTACHMENT_BASE_DIR.resolve(newFilename);
+        log.info("[UPLOAD] 保存路径: {}", filePath.toAbsolutePath());
         Files.copy(file.getInputStream(), filePath);
+        log.info("[UPLOAD] 保存成功: exists={}", Files.exists(filePath));
         String downloadUrl = "/qualification/download/" + newFilename;
+        log.info("[UPLOAD] 返回URL: {}", downloadUrl);
         return R.ok(downloadUrl);
     }
 
     @GetMapping("/download/{filename}")
     public void download(@PathVariable String filename, jakarta.servlet.http.HttpServletRequest httpRequest, jakarta.servlet.http.HttpServletResponse response) throws IOException {
-        log.info("[DOWNLOAD] 收到下载请求");
-        log.info("[DOWNLOAD] 请求URL: {}", httpRequest.getRequestURL().toString());
-        log.info("[DOWNLOAD] contextPath: {}", httpRequest.getContextPath());
-        log.info("[DOWNLOAD] servletPath: {}", httpRequest.getServletPath());
-        log.info("[DOWNLOAD] pathInfo: {}", httpRequest.getPathInfo());
-        log.info("[DOWNLOAD] 提取的filename: {}", filename);
-
-        String uploadDir = "uploads/attachments";
-        log.info("[DOWNLOAD] 使用 uploads/attachments: {}", Paths.get(uploadDir).toAbsolutePath());
-        Path filePath = Paths.get(uploadDir, filename);
-        log.info("[DOWNLOAD] 完整文件路径: {}", filePath.toAbsolutePath());
-        log.info("[DOWNLOAD] 文件是否存在: {}", Files.exists(filePath));
+        log.info("[DOWNLOAD] 收到请求: filename={}, url={}", filename, httpRequest.getRequestURL());
+        log.info("[DOWNLOAD] 基础目录: {}", ATTACHMENT_BASE_DIR.toAbsolutePath());
+        Path filePath = ATTACHMENT_BASE_DIR.resolve(filename).toAbsolutePath();
+        log.info("[DOWNLOAD] 解析文件路径: {}", filePath);
+        log.info("[DOWNLOAD] 文件存在: {}", Files.exists(filePath));
 
         if (!Files.exists(filePath)) {
-            // 也试试 Catalina home 的路径
-            String catalinaHome = System.getProperty("catalina.home", "");
-            if (catalinaHome != null && !catalinaHome.isEmpty()) {
-                Path catalinaPath = Paths.get(catalinaHome, "uploads", "attachments", filename);
-                log.info("[DOWNLOAD] Catalina 尝试路径: {}, 存在: {}", catalinaPath.toAbsolutePath(), Files.exists(catalinaPath));
-                if (Files.exists(catalinaPath)) {
-                    filePath = catalinaPath;
-                } else {
-                    response.sendError(404, "文件不存在: " + filename);
-                    return;
-                }
-            } else {
-                response.sendError(404, "文件不存在: " + filename);
-                return;
-            }
+            response.sendError(404, "文件不存在: " + filename + ", 尝试路径: " + filePath);
+            return;
         }
         String contentType = getContentType(filename);
         response.setContentType(contentType);
@@ -148,28 +142,15 @@ public class QualificationController {
 
     @GetMapping("/preview/{filename}")
     public void preview(@PathVariable String filename, jakarta.servlet.http.HttpServletRequest httpRequest, jakarta.servlet.http.HttpServletResponse response) throws IOException {
-        log.info("[PREVIEW] filename: {}, 请求URL: {}", filename, httpRequest.getRequestURL().toString());
-
-        String uploadDir = "uploads/attachments";
-        log.info("[PREVIEW] 使用 uploads/attachments: {}", Paths.get(uploadDir).toAbsolutePath());
-        Path filePath = Paths.get(uploadDir, filename);
-        log.info("[PREVIEW] 文件路径: {}, 存在: {}", filePath.toAbsolutePath(), Files.exists(filePath));
+        log.info("[PREVIEW] 收到请求: filename={}, url={}", filename, httpRequest.getRequestURL());
+        log.info("[PREVIEW] 基础目录: {}", ATTACHMENT_BASE_DIR.toAbsolutePath());
+        Path filePath = ATTACHMENT_BASE_DIR.resolve(filename).toAbsolutePath();
+        log.info("[PREVIEW] 解析文件路径: {}", filePath);
+        log.info("[PREVIEW] 文件存在: {}", Files.exists(filePath));
 
         if (!Files.exists(filePath)) {
-            String catalinaHome = System.getProperty("catalina.home", "");
-            if (catalinaHome != null && !catalinaHome.isEmpty()) {
-                Path catalinaPath = Paths.get(catalinaHome, "uploads", "attachments", filename);
-                log.info("[PREVIEW] Catalina 尝试路径: {}, 存在: {}", catalinaPath.toAbsolutePath(), Files.exists(catalinaPath));
-                if (Files.exists(catalinaPath)) {
-                    filePath = catalinaPath;
-                } else {
-                    response.sendError(404, "文件不存在: " + filename);
-                    return;
-                }
-            } else {
-                response.sendError(404, "文件不存在: " + filename);
-                return;
-            }
+            response.sendError(404, "文件不存在: " + filename + ", 尝试路径: " + filePath);
+            return;
         }
         String contentType = getContentType(filename);
         response.setContentType(contentType);

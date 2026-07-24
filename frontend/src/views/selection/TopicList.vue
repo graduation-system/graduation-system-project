@@ -128,12 +128,18 @@ async function loadData() {
   try {
     const params = { majorId: searchForm.majorId, type: searchForm.type, keyword: searchForm.keyword }
     const topics = await getAvailableTopics(params)
-    // 标记本科导师的课题
+    // 标记本科导师的课题，并排到最前面
     const advisorId = userStore.advisorId
     tableData.value = topics.map(t => ({
       ...t,
       isAdvisorTopic: advisorId && t.teacherId === advisorId
     }))
+    // 本科导师的题排最前，其余按创建时间倒序
+    tableData.value.sort((a, b) => {
+      if (a.isAdvisorTopic && !b.isAdvisorTopic) return -1
+      if (!a.isAdvisorTopic && b.isAdvisorTopic) return 1
+      return new Date(b.createTime || 0).getTime() - new Date(a.createTime || 0).getTime()
+    })
     availableTopics.value = tableData.value
   } catch (e) { /* silent */ } finally { loading.value = false }
 }
@@ -151,13 +157,15 @@ async function checkSelectionAllowed() {
     if (res.reason === 'submitted') {
       selectionTip.value = '您已完成志愿提交，当前不可再次选择'
     } else if (res.reason === 'closed') {
-      selectionTip.value = '当前阶段时间窗口已关闭，暂无法选题'
+      // 使用后端返回的tip（已包含阶段名称），不要硬编码覆盖
+      selectionTip.value = res.tip || '当前阶段时间窗口已关闭，暂无法选题'
     } else {
       selectionTip.value = res.tip || ''
     }
   } catch (e) {
+    // 网络异常时不清空已有的阶段标签，仅提示用户
     selectionAllowed.value = true
-    currentPhaseLabel.value = ''
+    selectionTip.value = '状态加载异常，请刷新页面重试'
   }
 }
 
