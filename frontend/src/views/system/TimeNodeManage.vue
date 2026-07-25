@@ -84,7 +84,7 @@ const dialogVisible = ref(false)
 const dialogTitle = ref('新增节点')
 const formRef = ref(null)
 
-const formData = reactive({ id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: '', description: '', status: 1 })
+const formData = reactive({ id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: null, description: '', status: 1 })
 
 // 节点名称到说明的映射
 const DESCRIPTION_MAP = {
@@ -126,7 +126,7 @@ async function loadData() {
 
 function handleAdd() {
   dialogTitle.value = '新增节点'
-  Object.assign(formData, { id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: '', description: '', status: 1 })
+  Object.assign(formData, { id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: null, description: '', status: 1 })
   dialogVisible.value = true
 }
 
@@ -138,7 +138,7 @@ function handleEdit(row) {
     nodeName: row.nodeName,
     startTime: row.startTime,
     endTime: row.endTime,
-    targetGrade: row.targetGrade || '',
+    targetGrade: row.targetGrade ?? '',
     description: row.description,
     status: row.status,
   })

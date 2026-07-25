@@ -39,7 +39,11 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
         LambdaQueryWrapper<TimeNode> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(TimeNode::getNodeCode, code);
         if (StrUtil.isNotBlank(grade)) {
-            wrapper.and(w -> w.eq(TimeNode::getTargetGrade, grade).or().isNull(TimeNode::getTargetGrade));
+            wrapper.and(w -> w.eq(TimeNode::getTargetGrade, grade)
+                    .or()
+                    .eq(TimeNode::getTargetGrade, null)
+                    .or()
+                    .eq(TimeNode::getTargetGrade, ""));
         }
         TimeNode node = getOne(wrapper);
         log.info("[getByCodeAndGrade] code={}, grade={}, wrapper_sql=node_code='{}' AND {}{}, result={}",
