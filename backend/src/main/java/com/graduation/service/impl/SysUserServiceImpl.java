@@ -104,6 +104,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (advisorId != null) {
             cacheHelper.evictAfterCommit("candidates", String.valueOf(advisorId));
         }
+        evictUserCache(userId);
         return result;
     }
 
@@ -127,15 +128,25 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 cacheHelper.evictAfterCommit("myPhase", "current_" + entity.getId());
                 cacheHelper.evictAfterCommit("myPhase", "can_" + entity.getId());
             }
+            // 清除 username 的 Redis 缓存，避免下次 getCurrentUser 读到旧数据
+            SysUser loaded = super.getById(entity.getId());
+            if (loaded != null && loaded.getUsername() != null) {
+                redisTemplate.delete("username:" + loaded.getUsername());
+            }
         }
         return result;
     }
 
     @Override
     public boolean removeById(Serializable id) {
+        // 先查出用户信息用于清除缓存
+        SysUser user = getById(id);
         boolean result = super.removeById(id);
         if (result) {
             evictUserRoleCacheAfterCommit();
+            if (user != null && user.getUsername() != null) {
+                evictUserCache(user.getId());
+            }
         }
         return result;
     }
@@ -456,5 +467,19 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         response.setHeader("Content-Disposition", "attachment;filename=" + encodedFileName);
 
         EasyExcel.write(response.getOutputStream(), UserImportDTO.class).sheet("Sheet1").doWrite(data);
+    }
+
+    @Override
+    public void evictUserCache(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        SysUser user = super.getById(userId);
+        if (user != null && user.getUsername() != null) {
+            redisTemplate.delete("username:" + user.getUsername());
+            log.info("[CACHE] evictUserCache - deleted username:{} for userId={}", user.getUsername(), userId);
+        } else {
+            log.warn("[CACHE] evictUserCache - userId={} not found or username is null", userId);
+        }
     }
 }

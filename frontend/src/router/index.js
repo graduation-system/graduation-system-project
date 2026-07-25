@@ -35,6 +35,8 @@ const routes = [
       { path: 'assignment/manual', component: () => import('@/views/assignment/ManualAssign.vue'), meta: { title: '手动分配', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] } },
       // 数据导出
       { path: 'export/data', component: () => import('@/views/ExportPage.vue'), meta: { title: '数据导出', roles: ['TEACHER', 'DEPT_ADMIN', 'COLLEGE_ADMIN'] } },
+      // 个人中心
+      { path: 'profile', component: () => import('@/views/Profile.vue'), meta: { title: '个人中心' } },
     ]
   }
 ]

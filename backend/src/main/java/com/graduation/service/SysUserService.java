@@ -21,4 +21,6 @@ public interface SysUserService extends IService<SysUser> {
     UserImportResultVO getImportResult(String taskId);
 
     void downloadTemplate(String roleType, HttpServletResponse response) throws IOException;
+
+    void evictUserCache(Long userId);
 }
