@@ -16,6 +16,9 @@ public class UserImportResultVO {
 
     private Integer successCount;
 
+    /** 因数据库已存在而跳过的数量（不算失败） */
+    private Integer skippedCount;
+
     private Integer failedCount;
 
     private List<FailedRow> failedRows = new ArrayList<>();

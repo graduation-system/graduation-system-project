@@ -51,11 +51,16 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     // Use BCryptPasswordEncoder directly to avoid circular dependency with SecurityConfig
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final OrganizationMapper organizationMapper;
+    // Self-injection via Lazy to trigger @Transactional on batchInsertUsers
+    @org.springframework.context.annotation.Lazy
+    private SysUserServiceImpl self;
+    private final Map<String, UserImportResultVO> importResults = new ConcurrentHashMap<>();
 
     private static final String DEFAULT_PASSWORD = "admin123";
     private static final int BATCH_SIZE = 500;
 
-    private final Map<String, UserImportResultVO> importResults = new ConcurrentHashMap<>();
+    private static final String IMPORT_RESULT_KEY_PREFIX = "import:result:";
+    private static final int IMPORT_RESULT_TTL_MINUTES = 60;
 
     @Override
     public SysUser getByUsername(String username) {
@@ -82,11 +87,11 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     public boolean updateAdvisor(Long userId, Long advisorId) {
         SysUser user = getById(userId);
         Long oldAdvisorId = user != null ? user.getAdvisorId() : null;
-        
+
         LambdaUpdateWrapper<SysUser> updateWrapper = new LambdaUpdateWrapper<>();
         updateWrapper.eq(SysUser::getId, userId).set(SysUser::getAdvisorId, advisorId);
         boolean result = update(updateWrapper);
-        
+
         // 修改导师会影响该学生的 myPhase 缓存（事务提交后执行）
         cacheHelper.evictAfterCommit("myPhase", "current_" + userId);
         cacheHelper.evictAfterCommit("myPhase", "can_" + userId);
@@ -198,14 +203,27 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     public UserImportResultVO getImportResult(String taskId) {
-        return importResults.get(taskId);
+        // 先查内存缓存
+        UserImportResultVO result = importResults.get(taskId);
+        if (result != null) {
+            return result;
+        }
+        // 再查 Redis 缓存（服务重启后可恢复）
+        String redisKey = IMPORT_RESULT_KEY_PREFIX + taskId;
+        String json = redisTemplate.opsForValue().get(redisKey);
+        if (json != null) {
+            result = JSONObject.parseObject(json, UserImportResultVO.class);
+            // 回填内存缓存
+            importResults.put(taskId, result);
+        }
+        return result;
     }
 
     @Async("asyncExecutor")
     public void executeImportAsync(String taskId, MultipartFile file, String roleType) {
         UserImportResultVO result = importResults.get(taskId);
-        List<UserImportDTO> allData = new ArrayList<>();
         List<UserImportResultVO.FailedRow> failedRows = new ArrayList<>();
+        List<UserImportDTO> allData = new ArrayList<>();
 
         try {
             EasyExcel.read(file.getInputStream(), UserImportDTO.class, new AnalysisEventListener<UserImportDTO>() {
@@ -230,22 +248,27 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             row.setReason("读取Excel文件失败: " + e.getMessage());
             failedRows.add(row);
             result.setFailedRows(failedRows);
+            saveImportResultToRedis(taskId, result);
             return;
+        } finally {
+            try {
+                file.getInputStream().close();
+            } catch (IOException ignored) {}
         }
 
         result.setTotalCount(allData.size());
 
-        Map<String, Long> orgNameToId = buildOrgNameToIdMap();
-        Map<String, Long> teacherNameToId = buildTeacherNameToIdMap();
+        Map<String, Long> orgNameToIdMap = buildOrgNameToIdMap();
+        Map<String, Long> teacherNameToIdMap = buildTeacherNameToIdMap();
 
         Set<String> existingUsernames = getExistingUsernames(allData.stream()
                 .map(UserImportDTO::getUsername)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList()));
 
-        Set<String> duplicateUsernames = findDuplicateUsernames(allData);
-
+        Set<String> seenUsernames = new HashSet<>();
         List<SysUser> usersToInsert = new ArrayList<>();
+        int skippedCount = 0; // 数据库已存在的数量（不算失败也不算成功）
         String encodedPassword = passwordEncoder.encode(DEFAULT_PASSWORD);
 
         for (int i = 0; i < allData.size(); i++) {
@@ -276,23 +299,24 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 continue;
             }
 
-            if (duplicateUsernames.contains(dto.getUsername())) {
+            String username = dto.getUsername().trim();
+
+            // 检查 Excel 内部重复（只拒绝第二次及以后的重复行）
+            if (!seenUsernames.add(username)) {
                 UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                 row.setRowNumber(rowNumber);
-                row.setReason("用户名重复");
+                row.setReason("用户名在导入文件中重复");
                 failedRows.add(row);
                 continue;
             }
 
-            if (existingUsernames.contains(dto.getUsername())) {
-                UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
-                row.setRowNumber(rowNumber);
-                row.setReason("用户名已存在");
-                failedRows.add(row);
+            // 数据库已存在 → 跳过（不算失败）
+            if (existingUsernames.contains(username)) {
+                skippedCount++;
                 continue;
             }
 
-            Long orgId = orgNameToId.get(dto.getOrgName().trim());
+            Long orgId = orgNameToIdMap.get(dto.getOrgName().trim());
             if (orgId == null) {
                 UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                 row.setRowNumber(rowNumber);
@@ -303,7 +327,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
             Long advisorId = null;
             if ("STUDENT".equals(roleType) && StrUtil.isNotBlank(dto.getAdvisorName())) {
-                advisorId = teacherNameToId.get(dto.getAdvisorName().trim());
+                advisorId = teacherNameToIdMap.get(dto.getAdvisorName().trim());
                 if (advisorId == null) {
                     UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                     row.setRowNumber(rowNumber);
@@ -314,7 +338,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             }
 
             SysUser user = new SysUser();
-            user.setUsername(dto.getUsername().trim());
+            user.setUsername(username);
             user.setPassword(encodedPassword);
             user.setRealName(dto.getRealName().trim());
             user.setOrgId(orgId);
@@ -329,16 +353,19 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             usersToInsert.add(user);
         }
 
-        int successCount = batchInsertUsers(usersToInsert);
+        // 一次性批量插入，保证原子性（通过 self 代理调用以触发 @Transactional）
+        int successCount = self.batchInsertUsers(usersToInsert);
         result.setSuccessCount(successCount);
+        result.setSkippedCount(skippedCount);
         result.setFailedCount(failedRows.size());
         result.setFailedRows(failedRows);
         result.setStatus("COMPLETED");
 
+        saveImportResultToRedis(taskId, result);
         evictUserRoleCacheAfterCommit();
 
-        log.info("导入任务完成, taskId={}, total={}, success={}, failed={}",
-                taskId, result.getTotalCount(), successCount, failedRows.size());
+        log.info("导入任务完成, taskId={}, total={}, success={}, skipped={}, failed={}",
+                taskId, result.getTotalCount(), successCount, skippedCount, failedRows.size());
     }
 
     private Map<String, Long> buildOrgNameToIdMap() {
@@ -355,9 +382,15 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         wrapper.eq(SysUser::getStatus, 1);
         wrapper.like(SysUser::getRoleCodes, "TEACHER");
         List<SysUser> teachers = list(wrapper);
+        // 使用姓名作为 key，同名时取第一条，避免后者覆盖前者
         Map<String, Long> map = new HashMap<>();
         for (SysUser teacher : teachers) {
-            map.put(teacher.getRealName().trim(), teacher.getId());
+            String name = teacher.getRealName().trim();
+            if (!map.containsKey(name)) {
+                map.put(name, teacher.getId());
+            } else {
+                log.warn("发现同名教师: \"{}\"，跳过后续同名记录。建议通过用户名区分。", name);
+            }
         }
         return map;
     }
@@ -375,39 +408,25 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 .collect(Collectors.toSet());
     }
 
-    private Set<String> findDuplicateUsernames(List<UserImportDTO> dataList) {
-        Set<String> seen = new HashSet<>();
-        Set<String> duplicates = new HashSet<>();
-        for (UserImportDTO dto : dataList) {
-            if (StrUtil.isNotBlank(dto.getUsername())) {
-                String username = dto.getUsername().trim();
-                if (!seen.add(username)) {
-                    duplicates.add(username);
-                }
-            }
-        }
-        return duplicates;
-    }
-
+    /**
+     * 通过 self 代理调用，确保 @Transactional 生效
+     */
     @Transactional(rollbackFor = Exception.class)
     public int batchInsertUsers(List<SysUser> users) {
         if (users == null || users.isEmpty()) {
             return 0;
         }
-        int successCount = 0;
         for (int i = 0; i < users.size(); i += BATCH_SIZE) {
             int end = Math.min(i + BATCH_SIZE, users.size());
             List<SysUser> batch = users.subList(i, end);
-            try {
-                saveBatch(batch, BATCH_SIZE);
-                successCount += batch.size();
-                log.debug("批次插入成功, 起始索引={}, 数量={}", i, batch.size());
-            } catch (Exception e) {
-                log.error("批次插入失败, 起始索引={}, 数量={}, 错误={}", i, batch.size(), e.getMessage());
-                break;
-            }
+            saveBatch(batch, BATCH_SIZE);
         }
-        return successCount;
+        return users.size();
+    }
+
+    private void saveImportResultToRedis(String taskId, UserImportResultVO result) {
+        String redisKey = IMPORT_RESULT_KEY_PREFIX + taskId;
+        redisTemplate.opsForValue().set(redisKey, JSONObject.toJSONString(result), IMPORT_RESULT_TTL_MINUTES, TimeUnit.MINUTES);
     }
 
     @Override
@@ -420,24 +439,14 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             header.setPhone("手机号"); header.setEmail("邮箱"); header.setGrade("年级");
             header.setOrgName("所属机构"); header.setAdvisorName("导师姓名");
 
-            UserImportDTO example = new UserImportDTO();
-            example.setUsername("2021001"); example.setRealName("张三"); example.setGender("男");
-            example.setPhone("13800138000"); example.setEmail("zhangsan@example.com");
-            example.setGrade("2021级"); example.setOrgName("计算机学院"); example.setAdvisorName("");
-
-            data = Arrays.asList(header, example);
+            data = Collections.singletonList(header);
             fileName = "学生导入模板.xlsx";
         } else {
             UserImportDTO header = new UserImportDTO();
             header.setUsername("用户名"); header.setRealName("姓名"); header.setGender("性别");
             header.setPhone("手机号"); header.setEmail("邮箱"); header.setOrgName("所属机构");
 
-            UserImportDTO example = new UserImportDTO();
-            example.setUsername("T001"); example.setRealName("王老师"); example.setGender("男");
-            example.setPhone("13900139000"); example.setEmail("wang@example.com");
-            example.setOrgName("计算机学院");
-
-            data = Arrays.asList(header, example);
+            data = Collections.singletonList(header);
             fileName = "教师导入模板.xlsx";
         }
 

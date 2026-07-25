@@ -201,6 +201,10 @@
               <span class="label">成功</span>
               <span class="value">{{ importResult.successCount }}</span>
             </div>
+            <div class="summary-item" v-if="importResult.skippedCount > 0">
+              <span class="label">跳过</span>
+              <span class="value" style="color:#e6a23c;">{{ importResult.skippedCount }}</span>
+            </div>
             <div class="summary-item error">
               <span class="label">失败</span>
               <span class="value">{{ importResult.failedCount }}</span>
@@ -305,18 +309,33 @@ async function handleImport() {
 }
 
 function pollImportResult(taskId) {
+  let pollingCount = 0
+  const maxPolls = 300 // 10分钟超时 (2000ms * 300)
   pollInterval = setInterval(async () => {
     try {
+      pollingCount++
+      if (pollingCount >= maxPolls) {
+        clearInterval(pollInterval)
+        pollInterval = null
+        ElMessage.error('导入超时，请稍后刷新页面查看结果')
+        importResult.value = null
+        return
+      }
       const res = await getImportResult(taskId)
       importResult.value = res
       if (res.status !== 'PROCESSING') {
         clearInterval(pollInterval)
+        pollInterval = null
         if (res.successCount > 0) {
           ElMessage.success(`导入成功，共导入 ${res.successCount} 条数据`)
+        }
+        if (res.failedCount > 0) {
+          ElMessage.warning(`导入完成，有 ${res.failedCount} 条失败，请查看详情`)
         }
       }
     } catch (e) {
       clearInterval(pollInterval)
+      pollInterval = null
       ElMessage.error('获取导入结果失败')
     }
   }, 2000)
