@@ -4,9 +4,9 @@ import com.alibaba.excel.annotation.ExcelProperty;
 import lombok.Data;
 
 @Data
-public class UserImportDTO {
+public class TeacherUserImportDTO {
 
-    @ExcelProperty("用户名")
+    @ExcelProperty("工号")
     private String username;
 
     @ExcelProperty("姓名")
@@ -18,15 +18,9 @@ public class UserImportDTO {
     @ExcelProperty("手机号")
     private String phone;
 
-    @ExcelProperty("邮箱")
+    @ExcelProperty("邮箱（选填）")
     private String email;
-
-    @ExcelProperty("年级")
-    private String grade;
 
     @ExcelProperty("所属机构")
     private String orgName;
-
-    @ExcelProperty("导师姓名")
-    private String advisorName;
 }

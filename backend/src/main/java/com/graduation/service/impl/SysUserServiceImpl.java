@@ -9,7 +9,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.graduation.config.CacheHelper;
-import com.graduation.dto.UserImportDTO;
+import com.graduation.dto.StudentUserImportDTO;
+import com.graduation.dto.TeacherUserImportDTO;
 import com.graduation.entity.Organization;
 import com.graduation.entity.SysUser;
 import com.graduation.mapper.OrganizationMapper;
@@ -54,6 +55,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     private final OrganizationMapper organizationMapper;
     private final StudentSelectionMapper studentSelectionMapper;
     // Self-injection via Lazy to trigger @Transactional on batchInsertUsers
+    @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
     private SysUserServiceImpl self;
     private final Map<String, UserImportResultVO> importResults = new ConcurrentHashMap<>();
@@ -239,6 +241,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     public String startImportTask(MultipartFile file, String roleType) {
+        if (!"STUDENT".equals(roleType) && !"TEACHER".equals(roleType)) {
+            throw new IllegalArgumentException("仅支持导入学生或教师");
+        }
         String taskId = UUID.randomUUID().toString();
         UserImportResultVO result = new UserImportResultVO();
         result.setTaskId(taskId);
@@ -273,21 +278,11 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     public void executeImportAsync(String taskId, MultipartFile file, String roleType) {
         UserImportResultVO result = importResults.get(taskId);
         List<UserImportResultVO.FailedRow> failedRows = new ArrayList<>();
-        List<UserImportDTO> allData = new ArrayList<>();
+        List<ImportRow> allData;
 
         try {
-            EasyExcel.read(file.getInputStream(), UserImportDTO.class, new AnalysisEventListener<UserImportDTO>() {
-                @Override
-                public void invoke(UserImportDTO data, AnalysisContext context) {
-                    allData.add(data);
-                }
-
-                @Override
-                public void doAfterAllAnalysed(AnalysisContext context) {
-                    log.info("Excel解析完成, 共{}条数据", allData.size());
-                }
-            }).sheet().doRead();
-        } catch (IOException e) {
+            allData = readImportRows(file, roleType);
+        } catch (Exception e) {
             log.error("读取Excel文件失败", e);
             result.setStatus("FAILED");
             result.setTotalCount(0);
@@ -300,20 +295,17 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             result.setFailedRows(failedRows);
             saveImportResultToRedis(taskId, result);
             return;
-        } finally {
-            try {
-                file.getInputStream().close();
-            } catch (IOException ignored) {}
         }
 
         result.setTotalCount(allData.size());
 
-        Map<String, Long> orgNameToIdMap = buildOrgNameToIdMap();
-        Map<String, Long> teacherNameToIdMap = buildTeacherNameToIdMap();
+        Map<String, List<Organization>> orgNameToOrgMap = buildOrgNameToOrgMap();
+        Map<String, Long> teacherUsernameToIdMap = buildTeacherUsernameToIdMap();
 
         Set<String> existingUsernames = getExistingUsernames(allData.stream()
-                .map(UserImportDTO::getUsername)
-                .filter(Objects::nonNull)
+                .map(ImportRow::username)
+                .filter(StrUtil::isNotBlank)
+                .map(String::trim)
                 .collect(Collectors.toList()));
 
         Set<String> seenUsernames = new HashSet<>();
@@ -322,10 +314,10 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         String encodedPassword = passwordEncoder.encode(DEFAULT_PASSWORD);
 
         for (int i = 0; i < allData.size(); i++) {
-            UserImportDTO dto = allData.get(i);
+            ImportRow dto = allData.get(i);
             int rowNumber = i + 2;
 
-            if (StrUtil.isBlank(dto.getUsername())) {
+            if (StrUtil.isBlank(dto.username())) {
                 UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                 row.setRowNumber(rowNumber);
                 row.setReason("用户名为空");
@@ -333,7 +325,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 continue;
             }
 
-            if (StrUtil.isBlank(dto.getRealName())) {
+            if (StrUtil.isBlank(dto.realName())) {
                 UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                 row.setRowNumber(rowNumber);
                 row.setReason("姓名为空");
@@ -341,7 +333,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 continue;
             }
 
-            if (StrUtil.isBlank(dto.getOrgName())) {
+            if (StrUtil.isBlank(dto.orgName())) {
                 UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                 row.setRowNumber(rowNumber);
                 row.setReason("所属机构为空");
@@ -349,7 +341,55 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 continue;
             }
 
-            String username = dto.getUsername().trim();
+            if ("STUDENT".equals(roleType) && StrUtil.isBlank(dto.gender())) {
+                UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
+                row.setRowNumber(rowNumber);
+                row.setReason("性别为空");
+                failedRows.add(row);
+                continue;
+            }
+
+            if ("STUDENT".equals(roleType) && StrUtil.isBlank(dto.phone())) {
+                UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
+                row.setRowNumber(rowNumber);
+                row.setReason("手机号为空");
+                failedRows.add(row);
+                continue;
+            }
+
+            if ("STUDENT".equals(roleType) && StrUtil.isBlank(dto.grade())) {
+                UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
+                row.setRowNumber(rowNumber);
+                row.setReason("年级为空");
+                failedRows.add(row);
+                continue;
+            }
+
+            if ("STUDENT".equals(roleType) && StrUtil.isBlank(dto.className())) {
+                UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
+                row.setRowNumber(rowNumber);
+                row.setReason("班级为空");
+                failedRows.add(row);
+                continue;
+            }
+
+            if ("TEACHER".equals(roleType) && StrUtil.isBlank(dto.gender())) {
+                UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
+                row.setRowNumber(rowNumber);
+                row.setReason("性别为空");
+                failedRows.add(row);
+                continue;
+            }
+
+            if ("TEACHER".equals(roleType) && StrUtil.isBlank(dto.phone())) {
+                UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
+                row.setRowNumber(rowNumber);
+                row.setReason("手机号为空");
+                failedRows.add(row);
+                continue;
+            }
+
+            String username = dto.username().trim();
 
             // 检查 Excel 内部重复（只拒绝第二次及以后的重复行）
             if (!seenUsernames.add(username)) {
@@ -366,22 +406,46 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 continue;
             }
 
-            Long orgId = orgNameToIdMap.get(dto.getOrgName().trim());
-            if (orgId == null) {
+            List<Organization> organizations = orgNameToOrgMap.get(dto.orgName().trim());
+            if (organizations == null || organizations.isEmpty()) {
                 UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                 row.setRowNumber(rowNumber);
-                row.setReason("所属机构不存在: " + dto.getOrgName());
+                row.setReason("所属机构不存在或已禁用: " + dto.orgName());
                 failedRows.add(row);
                 continue;
             }
 
+            List<Organization> matchedOrganizations = organizations.stream()
+                    .filter(org -> "STUDENT".equals(roleType)
+                            ? "MAJOR".equals(org.getOrgType())
+                            : "DEPT".equals(org.getOrgType()) || "MAJOR".equals(org.getOrgType()))
+                    .toList();
+            if (matchedOrganizations.isEmpty()) {
+                UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
+                row.setRowNumber(rowNumber);
+                row.setReason("STUDENT".equals(roleType)
+                        ? "学生所属机构必须是专业: " + dto.orgName()
+                        : "教师所属机构必须是系或专业: " + dto.orgName());
+                failedRows.add(row);
+                continue;
+            }
+
+            if (matchedOrganizations.size() > 1) {
+                UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
+                row.setRowNumber(rowNumber);
+                row.setReason("所属机构名称重复，请联系管理员处理: " + dto.orgName());
+                failedRows.add(row);
+                continue;
+            }
+            Organization organization = matchedOrganizations.get(0);
+
             Long advisorId = null;
-            if ("STUDENT".equals(roleType) && StrUtil.isNotBlank(dto.getAdvisorName())) {
-                advisorId = teacherNameToIdMap.get(dto.getAdvisorName().trim());
+            if ("STUDENT".equals(roleType) && StrUtil.isNotBlank(dto.advisorUsername())) {
+                advisorId = teacherUsernameToIdMap.get(dto.advisorUsername().trim());
                 if (advisorId == null) {
                     UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                     row.setRowNumber(rowNumber);
-                    row.setReason("导师不存在: " + dto.getAdvisorName());
+                    row.setReason("导师工号不存在或教师已禁用: " + dto.advisorUsername());
                     failedRows.add(row);
                     continue;
                 }
@@ -390,13 +454,15 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             SysUser user = new SysUser();
             user.setUsername(username);
             user.setPassword(encodedPassword);
-            user.setRealName(dto.getRealName().trim());
-            user.setOrgId(orgId);
+            user.setRealName(dto.realName().trim());
+            user.setOrgId(organization.getId());
+            user.setOrgType(organization.getOrgType());
             user.setRoleCodes(roleType);
-            user.setGender(StrUtil.isBlank(dto.getGender()) ? "男" : dto.getGender().trim());
-            user.setPhone(dto.getPhone());
-            user.setEmail(dto.getEmail());
-            user.setGrade(dto.getGrade());
+            user.setGender(StrUtil.isBlank(dto.gender()) ? "男" : dto.gender().trim());
+            user.setPhone(dto.phone());
+            user.setEmail(dto.email());
+            user.setGrade("STUDENT".equals(roleType) ? dto.grade() : null);
+            user.setClassName("STUDENT".equals(roleType) ? dto.className() : null);
             user.setAdvisorId(advisorId);
             user.setStatus(1);
             user.setCreateTime(LocalDateTime.now());
@@ -418,28 +484,61 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 taskId, result.getTotalCount(), successCount, skippedCount, failedRows.size());
     }
 
-    private Map<String, Long> buildOrgNameToIdMap() {
+    private List<ImportRow> readImportRows(MultipartFile file, String roleType) throws IOException {
+        List<ImportRow> rows = new ArrayList<>();
+        if ("STUDENT".equals(roleType)) {
+            EasyExcel.read(file.getInputStream(), StudentUserImportDTO.class,
+                    new AnalysisEventListener<StudentUserImportDTO>() {
+                        @Override
+                        public void invoke(StudentUserImportDTO data, AnalysisContext context) {
+                            rows.add(new ImportRow(data.getUsername(), data.getRealName(), data.getGender(),
+                                    data.getPhone(), data.getEmail(), data.getGrade(), data.getClassName(), data.getOrgName(),
+                                    data.getAdvisorUsername()));
+                        }
+
+                        @Override
+                        public void doAfterAllAnalysed(AnalysisContext context) {
+                        }
+                    }).sheet().doRead();
+        } else {
+            EasyExcel.read(file.getInputStream(), TeacherUserImportDTO.class,
+                    new AnalysisEventListener<TeacherUserImportDTO>() {
+                        @Override
+                        public void invoke(TeacherUserImportDTO data, AnalysisContext context) {
+                            rows.add(new ImportRow(data.getUsername(), data.getRealName(), data.getGender(),
+                                    data.getPhone(), data.getEmail(), null, null, data.getOrgName(), null));
+                        }
+
+                        @Override
+                        public void doAfterAllAnalysed(AnalysisContext context) {
+                        }
+                    }).sheet().doRead();
+        }
+        log.info("Excel解析完成, 共{}条数据", rows.size());
+        return rows;
+    }
+
+    private Map<String, List<Organization>> buildOrgNameToOrgMap() {
         List<Organization> orgs = organizationMapper.selectList(null);
-        Map<String, Long> map = new HashMap<>();
+        Map<String, List<Organization>> map = new HashMap<>();
         for (Organization org : orgs) {
-            map.put(org.getName().trim(), org.getId());
+            if (org.getStatus() != null && org.getStatus() == 1 && StrUtil.isNotBlank(org.getName())) {
+                map.computeIfAbsent(org.getName().trim(), key -> new ArrayList<>()).add(org);
+            }
         }
         return map;
     }
 
-    private Map<String, Long> buildTeacherNameToIdMap() {
+    private Map<String, Long> buildTeacherUsernameToIdMap() {
         LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(SysUser::getStatus, 1);
         wrapper.like(SysUser::getRoleCodes, "TEACHER");
+        wrapper.select(SysUser::getId, SysUser::getUsername);
         List<SysUser> teachers = list(wrapper);
-        // 使用姓名作为 key，同名时取第一条，避免后者覆盖前者
         Map<String, Long> map = new HashMap<>();
         for (SysUser teacher : teachers) {
-            String name = teacher.getRealName().trim();
-            if (!map.containsKey(name)) {
-                map.put(name, teacher.getId());
-            } else {
-                log.warn("发现同名教师: \"{}\"，跳过后续同名记录。建议通过用户名区分。", name);
+            if (StrUtil.isNotBlank(teacher.getUsername())) {
+                map.put(teacher.getUsername().trim(), teacher.getId());
             }
         }
         return map;
@@ -492,22 +591,14 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     public void downloadTemplate(String roleType, HttpServletResponse response) throws IOException {
-        List<UserImportDTO> data;
+        if (!"STUDENT".equals(roleType) && !"TEACHER".equals(roleType)) {
+            throw new IllegalArgumentException("仅支持下载学生或教师模板");
+        }
+
         String fileName;
         if ("STUDENT".equals(roleType)) {
-            UserImportDTO header = new UserImportDTO();
-            header.setUsername("用户名"); header.setRealName("姓名"); header.setGender("性别");
-            header.setPhone("手机号"); header.setEmail("邮箱"); header.setGrade("年级");
-            header.setOrgName("所属机构"); header.setAdvisorName("导师姓名");
-
-            data = Collections.singletonList(header);
             fileName = "学生导入模板.xlsx";
         } else {
-            UserImportDTO header = new UserImportDTO();
-            header.setUsername("用户名"); header.setRealName("姓名"); header.setGender("性别");
-            header.setPhone("手机号"); header.setEmail("邮箱"); header.setOrgName("所属机构");
-
-            data = Collections.singletonList(header);
             fileName = "教师导入模板.xlsx";
         }
 
@@ -516,7 +607,17 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         String encodedFileName = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replaceAll("\\+", "%20");
         response.setHeader("Content-Disposition", "attachment;filename=" + encodedFileName);
 
-        EasyExcel.write(response.getOutputStream(), UserImportDTO.class).sheet("Sheet1").doWrite(data);
+        if ("STUDENT".equals(roleType)) {
+            EasyExcel.write(response.getOutputStream(), StudentUserImportDTO.class)
+                    .sheet("Sheet1").doWrite(Collections.emptyList());
+        } else {
+            EasyExcel.write(response.getOutputStream(), TeacherUserImportDTO.class)
+                    .sheet("Sheet1").doWrite(Collections.emptyList());
+        }
+    }
+
+    private record ImportRow(String username, String realName, String gender, String phone, String email,
+                             String grade, String className, String orgName, String advisorUsername) {
     }
 
     @Override

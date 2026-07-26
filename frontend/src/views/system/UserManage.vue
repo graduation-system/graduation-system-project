@@ -139,7 +139,7 @@
     </el-dialog>
 
     <!-- 批量导入对话框 -->
-    <el-dialog v-model="importDialogVisible" title="批量导入用户" width="600px" destroy-on-close>
+    <el-dialog v-model="importDialogVisible" title="批量导入用户" width="600px" destroy-on-close @close="closeImportDialog">
       <div v-if="!importResult">
         <el-form :model="importForm" label-width="80px">
           <el-form-item label="导入角色" required>
@@ -174,12 +174,19 @@
           </div>
           <ul style="margin: 0; padding-left: 20px; font-size: 13px; color: #606266;">
             <li>第一行为表头，数据从第二行开始</li>
-            <li>必填列：用户名、姓名、所属机构</li>
             <template v-if="importForm.roleType === 'STUDENT'">
-              <li>可选填：性别、手机号、邮箱、年级、导师姓名（需在系统中已存在）</li>
+              <li>必填列：学号、姓名、性别、手机号、年级、班级、所属专业</li>
             </template>
             <template v-else>
-              <li>可选填：性别、手机号、邮箱</li>
+              <li>必填列：工号、姓名、性别、手机号、所属机构</li>
+            </template>
+            <template v-if="importForm.roleType === 'STUDENT'">
+              <li>可选填：邮箱、导师工号（需为系统中已启用的教师）</li>
+              <li>所属专业需对应机构管理中的专业名称</li>
+            </template>
+            <template v-else>
+              <li>可选填：邮箱</li>
+              <li>所属机构需对应机构管理中的系或专业名称</li>
             </template>
             <li>默认密码：admin123</li>
           </ul>
