@@ -48,6 +48,7 @@ public class DoubleInnovationServiceImpl extends ServiceImpl<DoubleInnovationApp
         app.setStudentName(student.getRealName());
         app.setStudentNo(student.getUsername());
         app.setGrade(student.getGrade());
+        app.setClassName(student.getClassName());
         app.setReason(dto.getReason());
         app.setAchievements(dto.getAchievements());
         app.setAttachmentPath(dto.getAttachmentPath());

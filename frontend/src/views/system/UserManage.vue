@@ -34,6 +34,7 @@
         </template>
       </el-table-column>
       <el-table-column prop="grade" label="年级" width="70" />
+      <el-table-column prop="className" label="班级" width="80" />
       <el-table-column prop="orgName" label="所属机构" min-width="140">
         <template #default="{ row }">
           {{ row.orgName || '-' }}
@@ -125,6 +126,11 @@
             clearable
             style="width:100%;"
           />
+        </el-form-item>
+        <el-form-item v-if="isStudent" label="班级">
+          <el-select v-model="formData.className" placeholder="请选择班级" clearable style="width:100%;">
+            <el-option v-for="opt in classNameOptions" :key="opt" :label="opt" :value="opt" />
+          </el-select>
         </el-form-item>
         <el-form-item v-if="isStudent" label="本科导师">
           <el-select v-model="formData.advisorId" placeholder="不限" clearable style="width:100%;">
@@ -241,9 +247,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Upload, Download } from '@element-plus/icons-vue'
+import { Download } from '@element-plus/icons-vue'
 import { getUserPage, createUser, updateUser, deleteUser, updateUserStatus, updateAdvisor, getUserList, importUsers, getImportResult, downloadTemplate } from '@/api/user'
 import { getOrgTree } from '@/api/org'
 
@@ -256,11 +262,12 @@ const teachers = ref([])
 const isStudent = ref(false)
 const allOrgs = ref([])
 const orgTreeData = ref([])
+const classNameOptions = ref([])
 
 const searchForm = reactive({ keyword: '' })
 const pagination = reactive({ current: 1, size: 10, total: 0 })
 
-const formData = reactive({ id: null, username: '', password: '', realName: '', roleCodes: [], gender: '男', phone: '', email: '', grade: '', advisorId: null, orgId: null })
+const formData = reactive({ id: null, username: '', password: '', realName: '', roleCodes: [], gender: '男', phone: '', email: '', grade: '', className: '', advisorId: null, orgId: null })
 
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -404,6 +411,35 @@ function buildOrgName(orgId, allOrgs) {
   return parts.join(' / ') || node.name
 }
 
+// 根据选中的专业和年级，收集同专业（同 parentId）下同年级的所有 class_name
+function updateClassNameOptions() {
+  if (!formData.orgId) {
+    classNameOptions.value = []
+    formData.className = ''
+    return
+  }
+  const flat = flattenOrg(allOrgs.value)
+  const org = flat.find(o => o.id === formData.orgId)
+  if (org && org.parentId && formData.grade) {
+    // 取年级后两位（如 "2022" -> "22"）
+    const gradePrefix = formData.grade.slice(-2)
+    const majors = flat.filter(m => m.parentId === org.parentId && m.orgType === 'MAJOR' && m.className && m.className.startsWith(gradePrefix))
+    const set = new Set()
+    for (const m of majors) {
+      set.add(m.className)
+    }
+    classNameOptions.value = [...set].sort()
+  } else {
+    classNameOptions.value = []
+  }
+}
+
+// 监听 orgId 变化自动刷新班级选项
+watch(() => formData.orgId, (newVal, oldVal) => {
+  if (newVal === oldVal) return
+  updateClassNameOptions()
+})
+
 async function loadData() {
   loading.value = true
   try {
@@ -444,8 +480,9 @@ function handleCurrentChange(val) {
 
 function handleAdd() {
   dialogTitle.value = '新增用户'
-  Object.assign(formData, { id: null, username: '', password: '', realName: '', roleCodes: [], gender: '男', phone: '', email: '', grade: '', advisorId: null, orgId: null })
+  Object.assign(formData, { id: null, username: '', password: '', realName: '', roleCodes: [], gender: '男', phone: '', email: '', grade: '', className: '', advisorId: null, orgId: null })
   isStudent.value = false
+  classNameOptions.value = []
   loadTeachers()
   orgTreeData.value = allOrgs.value
   dialogVisible.value = true
@@ -459,7 +496,7 @@ function handleEdit(row) {
     id: row.id, username: row.username, password: '', realName: row.realName,
     roleCodes: roles.filter(Boolean),
     gender: row.gender, phone: row.phone, email: row.email, grade: row.grade,
-    advisorId: row.advisorId || null, orgId: row.orgId || null
+    className: row.className || '', advisorId: row.advisorId || null, orgId: row.orgId || null
   })
   loadTeachers()
   dialogVisible.value = true

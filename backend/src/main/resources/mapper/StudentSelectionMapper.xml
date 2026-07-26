@@ -17,7 +17,7 @@
         ORDER BY s.volunteer_order ASC, s.id ASC
     </select>
     <select id="selectByTeacherIdVO" resultType="com.graduation.vo.StudentSelectionVO">
-        SELECT s.id, s.student_id, s.student_name, s.student_no, s.grade, s.major_id, s.major_name,
+        SELECT s.id, s.student_id, s.student_name, s.student_no, s.grade, u.class_name AS className, s.major_id, s.major_name,
                s.topic_id, s.topic_name, s.teacher_id, s.teacher_name, s.volunteer_order,
                s.selection_phase, s.status, s.create_time, s.update_time,
                u.is_double_innovation AS isDoubleInnovation

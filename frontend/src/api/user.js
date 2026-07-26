@@ -51,3 +51,7 @@ export function downloadTemplate(roleType) {
     responseType: 'blob'
   })
 }
+
+export function getClassNamesByOrgAndGrade(orgId, grade) {
+  return request({ url: '/user/classNameOptions', method: 'get', params: { orgId, grade } })
+}

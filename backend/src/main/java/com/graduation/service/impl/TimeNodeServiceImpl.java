@@ -97,6 +97,17 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
 
     @Override
     public boolean save(TimeNode entity) {
+        // 校验：同一年级的同一 nodeCode 不能重复
+        LambdaQueryWrapper<TimeNode> dupCheck = new LambdaQueryWrapper<>();
+        dupCheck.eq(TimeNode::getNodeCode, entity.getNodeCode())
+                .eq(TimeNode::getTargetGrade, entity.getTargetGrade());
+        if (entity.getTargetGrade() != null && entity.getNodeCode() != null) {
+            long count = count(dupCheck);
+            if (count > 0) {
+                log.warn("[DUPLICATE] duplicate nodeCode={} targetGrade={} exists", entity.getNodeCode(), entity.getTargetGrade());
+                throw new RuntimeException("该节点编码已存在" + entity.getTargetGrade() + "年级的记录，不能重复新增");
+            }
+        }
         boolean result = super.save(entity);
         if (result) {
             cacheHelper.clearAfterCommit("timeNode");

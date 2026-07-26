@@ -10,6 +10,7 @@ public class StudentSelectionVO {
     private String studentName;
     private String studentNo;
     private String grade;
+    private String className;
     private Long majorId;
     private String majorName;
     private Long topicId;

@@ -11,6 +11,7 @@
       <el-table-column prop="studentName" label="学生姓名" width="120" />
       <el-table-column prop="studentNo" label="学号" width="120" />
       <el-table-column prop="grade" label="年级" width="80" />
+      <el-table-column prop="className" label="班级" width="90" />
       <el-table-column label="双创" width="70">
         <template #default="{ row }">
           <el-tag v-if="row.isDoubleInnovation === 1" type="success" size="small">是</el-tag>
@@ -19,8 +20,7 @@
       </el-table-column>
       <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
       <el-table-column prop="volunteerOrder" label="志愿" width="70" />
-      <el-table-column prop="selectionPhase" label="提交阶段" width="100" />
-      <el-table-column prop="currentPhase" label="当前阶段" width="100" />
+      <el-table-column prop="assignmentPhase" label="提交阶段" width="100" />
       <el-table-column prop="status" label="状态" width="100">
         <template #default="{ row }">
           <el-tag :type="statusType(row.status)" size="small">

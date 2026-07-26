@@ -17,6 +17,7 @@
         <result column="studentName" property="studentName"/>
         <result column="studentNo" property="studentNo"/>
         <result column="grade" property="grade"/>
+        <result column="className" property="className"/>
         <result column="topicId" property="topicId"/>
         <result column="topicName" property="topicName"/>
         <result column="teacherId" property="teacherId"/>
@@ -35,6 +36,7 @@
             s.real_name AS studentName,
             s.username AS studentNo,
             s.grade,
+            s.class_name AS className,
             a.topic_id AS topicId,
             a.topic_name AS topicName,
             a.teacher_id AS teacherId,

@@ -635,4 +635,20 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             log.warn("[CACHE] evictUserCache - userId={} not found or username is null", userId);
         }
     }
+
+    @Override
+    public List<String> getClassNamesByOrgAndGrade(Long orgId, String grade) {
+        if (orgId == null) return List.of();
+        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
+        wrapper.select(SysUser::getClassName)
+               .eq(SysUser::getOrgId, orgId)
+               .eq(grade != null && !grade.isEmpty(), SysUser::getGrade, grade)
+               .isNotNull(SysUser::getClassName)
+               .ne(SysUser::getClassName, "")
+               .orderByAsc(SysUser::getClassName);
+        return this.list(wrapper).stream()
+                .map(SysUser::getClassName)
+                .distinct()
+                .collect(java.util.stream.Collectors.toList());
+    }
 }

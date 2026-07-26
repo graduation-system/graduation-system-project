@@ -16,6 +16,7 @@ public class DoubleInnovationApplication {
     private String studentName;
     private String studentNo;
     private String grade;
+    private String className;
     private String reason;
     private String achievements;
     private String attachmentPath;

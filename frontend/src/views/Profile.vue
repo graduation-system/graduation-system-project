@@ -37,6 +37,10 @@
           <el-input v-model="form.grade" disabled />
         </el-form-item>
 
+        <el-form-item v-if="form.className" label="班级">
+          <el-input v-model="form.className" disabled />
+        </el-form-item>
+
         <el-form-item>
           <el-button type="primary" @click="handleUpdate">保存修改</el-button>
           <el-button @click="loadProfile">重置</el-button>
@@ -113,7 +117,8 @@ const form = reactive({
   gender: '',
   phone: '',
   email: '',
-  grade: ''
+  grade: '',
+  className: ''
 })
 
 const pwdForm = reactive({
@@ -157,6 +162,7 @@ async function loadProfile() {
     form.phone = res.phone || ''
     form.email = res.email || ''
     form.grade = res.grade || ''
+    form.className = res.className || ''
   } catch (e) {
     console.error('[PROFILE] GET error:', e)
     ElMessage.error('获取用户信息失败')

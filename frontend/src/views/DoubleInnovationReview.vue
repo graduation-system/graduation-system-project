@@ -7,6 +7,7 @@
       <el-table-column prop="studentNo" label="学号" width="120" />
       <el-table-column prop="studentName" label="学生" width="100" />
       <el-table-column prop="grade" label="年级" width="80" />
+      <el-table-column prop="className" label="班级" width="90" />
       <el-table-column prop="reason" label="申请说明" show-overflow-tooltip />
       <el-table-column prop="achievements" label="相关成果" show-overflow-tooltip />
       <el-table-column prop="status" label="状态" width="100">

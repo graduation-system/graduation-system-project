@@ -23,4 +23,6 @@ public interface SysUserService extends IService<SysUser> {
     void downloadTemplate(String roleType, HttpServletResponse response) throws IOException;
 
     void evictUserCache(Long userId);
+
+    List<String> getClassNamesByOrgAndGrade(Long orgId, String grade);
 }

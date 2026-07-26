@@ -2,9 +2,11 @@ package com.graduation.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.graduation.entity.Organization;
 import com.graduation.entity.SysUser;
 import com.graduation.result.PageResult;
 import com.graduation.result.R;
+import com.graduation.service.OrganizationService;
 import com.graduation.service.SysUserService;
 import com.graduation.vo.UserImportResultVO;
 import jakarta.servlet.http.HttpServletResponse;
@@ -27,6 +29,7 @@ import java.util.Map;
 public class UserController {
 
     private final SysUserService userService;
+    private final OrganizationService organizationService;
     private final PasswordEncoder passwordEncoder;
 
     @GetMapping("/page")
@@ -53,6 +56,7 @@ public class UserController {
     @PostMapping
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> create(@RequestBody SysUser user) {
+        validateClassName(user);
         user.setPassword(passwordEncoder.encode(user.getPassword() != null ? user.getPassword() : "admin123"));
         user.setStatus(1);
         user.setCreateTime(LocalDateTime.now());
@@ -67,7 +71,35 @@ public class UserController {
         } else {
             user.setPassword(null);
         }
+        validateClassName(user);
         return userService.updateById(user) ? R.ok() : R.fail();
+    }
+
+    private void validateClassName(SysUser user) {
+        String className = user.getClassName();
+        if (className == null || className.trim().isEmpty()) {
+            return;
+        }
+        Long orgId = user.getOrgId();
+        if (orgId == null) {
+            return;
+        }
+        Organization org = organizationService.getById(orgId);
+        if (org == null || !"MAJOR".equals(org.getOrgType())) {
+            return;
+        }
+        String majorClassName = org.getClassName();
+        if (majorClassName == null || majorClassName.trim().isEmpty()) {
+            throw new IllegalArgumentException("该专业未设置班级，请联系管理员");
+        }
+        String stored = majorClassName.trim();
+        String input = className.trim();
+        // 以专业的 class_name 为前缀展开 00~99（如专业是 "2201"，则 2201~2299 都有效）
+        if (!input.startsWith(stored)) {
+            throw new IllegalArgumentException(
+                    "班级不匹配：该专业的班级号段为\"" + stored + "00\" ~ \"" + stored + "99\""
+            );
+        }
     }
 
     @DeleteMapping("/{id}")
@@ -121,5 +153,17 @@ public class UserController {
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public void downloadTemplate(@RequestParam(defaultValue = "STUDENT") String roleType, HttpServletResponse response) throws IOException {
         userService.downloadTemplate(roleType, response);
+    }
+
+    /**
+     * 获取指定专业 + 年级下已有的所有班级列表（供前端下拉框使用）
+     */
+    @GetMapping("/classNameOptions")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<List<String>> getClassNamesByOrgAndGrade(
+            @RequestParam Long orgId,
+            @RequestParam(required = false) String grade) {
+        List<String> names = userService.getClassNamesByOrgAndGrade(orgId, grade);
+        return R.ok(names);
     }
 }

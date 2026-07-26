@@ -40,6 +40,7 @@ public class ProfileController {
         currentUser.setPhone(updateUser.getPhone());
         currentUser.setEmail(updateUser.getEmail());
         currentUser.setGender(updateUser.getGender());
+        currentUser.setClassName(updateUser.getClassName());
         currentUser.setUpdateTime(LocalDateTime.now());
         boolean success = userService.updateById(currentUser);
         return success ? R.ok() : R.fail("修改失败");
