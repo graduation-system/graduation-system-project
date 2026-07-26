@@ -14,7 +14,10 @@
           {{ typeMap[row.orgType] || row.orgType }}
         </template>
       </el-table-column>
-      <el-table-column prop="code" label="编码" width="120" />
+      <el-table-column prop="className" label="班级" width="110">
+        <template #default="{ row }">{{ row.className || '-' }}</template>
+      </el-table-column>
+      <el-table-column prop="code" label="编码" width="140" />
       <el-table-column prop="sortOrder" label="排序" width="80" />
       <el-table-column prop="status" label="状态" width="80">
         <template #default="{ row }">
@@ -40,7 +43,7 @@
           <el-input v-model="formData.name" />
         </el-form-item>
         <el-form-item label="类型" prop="orgType">
-          <el-select v-model="formData.orgType" style="width: 100%;">
+          <el-select v-model="formData.orgType" :disabled="!!formData.id" style="width: 100%;">
             <el-option label="学院" value="COLLEGE" />
             <el-option label="系" value="DEPT" />
             <el-option label="专业" value="MAJOR" />
@@ -56,8 +59,15 @@
             style="width: 100%;"
           />
         </el-form-item>
+        <el-form-item v-if="formData.orgType === 'MAJOR'" label="班级">
+          <el-input v-model="formData.className" placeholder="如: 2401" maxlength="50" />
+        </el-form-item>
         <el-form-item label="编码">
-          <el-input v-model="formData.code" />
+          <el-input
+            :model-value="formData.code"
+            disabled
+            placeholder="创建后由系统自动生成"
+          />
         </el-form-item>
         <el-form-item label="排序">
           <el-input-number v-model="formData.sortOrder" :min="0" />
@@ -83,7 +93,7 @@ const dialogVisible = ref(false)
 const dialogTitle = ref('新增机构')
 const formRef = ref(null)
 
-const formData = reactive({ id: null, name: '', orgType: 'DEPT', parentId: null, code: '', sortOrder: 0 })
+const formData = reactive({ id: null, name: '', orgType: 'DEPT', className: '', parentId: null, code: '', sortOrder: 0 })
 
 const rules = {
   name: [{ required: true, message: '请输入名称', trigger: 'blur' }],
@@ -111,21 +121,23 @@ async function loadData() {
   loading.value = true
   try {
     const res = await getOrgTree()
+    console.log('[OrgManage] API response:', JSON.stringify(res, null, 2))
     tableData.value = flattenTree(res)
     treeData.value = res
-  } catch (e) { /* silent */ } finally { loading.value = false }
+    console.log('[OrgManage] tableData after flatten:', tableData.value.map(r => ({ id: r.id, name: r.name, className: r.className })))
+  } catch (e) { console.error(e) } finally { loading.value = false }
 }
 
 function handleAdd() {
   dialogTitle.value = '新增机构'
-  Object.assign(formData, { id: null, name: '', orgType: 'DEPT', parentId: null, code: '', sortOrder: 0 })
+  Object.assign(formData, { id: null, name: '', orgType: 'DEPT', className: '', parentId: null, code: '', sortOrder: 0 })
   dialogVisible.value = true
 }
 
 function handleEdit(row) {
   dialogTitle.value = '编辑机构'
   Object.assign(formData, {
-    id: row.id, name: row.name, orgType: row.orgType,
+    id: row.id, name: row.name, orgType: row.orgType, className: row.className || '',
     parentId: row.parentId, code: row.code, sortOrder: row.sortOrder
   })
   dialogVisible.value = true
@@ -135,6 +147,7 @@ async function handleSubmit() {
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
   try {
+    if (formData.orgType !== 'MAJOR') formData.className = ''
     if (formData.id) await updateOrg(formData)
     else await createOrg(formData)
     ElMessage.success('操作成功')

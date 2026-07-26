@@ -8,14 +8,18 @@ import com.graduation.mapper.OrganizationMapper;
 import com.graduation.service.OrganizationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.io.Serializable;
 import java.util.List;
+import java.util.Locale;
 
 @RequiredArgsConstructor
 @Service
 public class OrganizationServiceImpl extends ServiceImpl<OrganizationMapper, Organization> implements OrganizationService {
+
+    private static final int CODE_GENERATION_MAX_ATTEMPTS = 5;
 
     private final CacheHelper cacheHelper;
 
@@ -52,15 +56,41 @@ public class OrganizationServiceImpl extends ServiceImpl<OrganizationMapper, Org
 
     @Override
     public boolean save(Organization entity) {
-        boolean result = super.save(entity);
-        if (result) {
-            cacheHelper.clearAfterCommit("organizations");
+        validateOrganizationType(entity.getOrgType());
+        normalizeClassName(entity);
+
+        for (int attempt = 1; attempt <= CODE_GENERATION_MAX_ATTEMPTS; attempt++) {
+            entity.setId(null);
+            entity.setCode(generateOrganizationCode(entity.getOrgType()));
+            try {
+                boolean result = super.save(entity);
+                if (result) {
+                    cacheHelper.clearAfterCommit("organizations");
+                }
+                return result;
+            } catch (DuplicateKeyException e) {
+                if (attempt == CODE_GENERATION_MAX_ATTEMPTS) {
+                    throw new IllegalStateException("机构编码生成失败，请稍后重试", e);
+                }
+            }
         }
-        return result;
+
+        return false;
     }
 
     @Override
     public boolean updateById(Organization entity) {
+        if (entity.getId() == null) {
+            throw new IllegalArgumentException("机构ID不能为空");
+        }
+        Organization existing = super.getById(entity.getId());
+        if (existing == null) {
+            throw new IllegalArgumentException("机构不存在");
+        }
+        entity.setOrgType(existing.getOrgType());
+        entity.setCode(existing.getCode());
+        normalizeClassName(entity);
+
         boolean result = super.updateById(entity);
         if (result) {
             cacheHelper.clearAfterCommit("organizations");
@@ -75,5 +105,53 @@ public class OrganizationServiceImpl extends ServiceImpl<OrganizationMapper, Org
             cacheHelper.clearAfterCommit("organizations");
         }
         return result;
+    }
+
+    private String generateOrganizationCode(String orgType) {
+        String prefix = switch (orgType) {
+            case "COLLEGE" -> "COL";
+            case "DEPT" -> "DEPT";
+            case "MAJOR" -> "MAJ";
+            default -> throw new IllegalArgumentException("不支持的机构类型: " + orgType);
+        };
+
+        LambdaQueryWrapper<Organization> wrapper = new LambdaQueryWrapper<>();
+        wrapper.select(Organization::getCode).likeRight(Organization::getCode, prefix);
+        int maxSequence = list(wrapper).stream()
+                .map(Organization::getCode)
+                .mapToInt(code -> parseSequence(code, prefix))
+                .max()
+                .orElse(0);
+        return String.format(Locale.ROOT, "%s%03d", prefix, maxSequence + 1);
+    }
+
+    private int parseSequence(String code, String prefix) {
+        if (code == null || !code.startsWith(prefix)) {
+            return 0;
+        }
+        String sequence = code.substring(prefix.length());
+        if (sequence.isEmpty() || !sequence.chars().allMatch(Character::isDigit)) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(sequence);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private void validateOrganizationType(String orgType) {
+        if (!"COLLEGE".equals(orgType) && !"DEPT".equals(orgType) && !"MAJOR".equals(orgType)) {
+            throw new IllegalArgumentException("机构类型不合法");
+        }
+    }
+
+    private void normalizeClassName(Organization organization) {
+        if (!"MAJOR".equals(organization.getOrgType()) || organization.getClassName() == null) {
+            organization.setClassName(null);
+            return;
+        }
+        String className = organization.getClassName().trim();
+        organization.setClassName(className.isEmpty() ? null : className);
     }
 }

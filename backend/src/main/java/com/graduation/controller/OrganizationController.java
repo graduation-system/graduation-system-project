@@ -11,10 +11,13 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 
 @RestController
 @RequestMapping("/org")
 @RequiredArgsConstructor
+@Slf4j
 public class OrganizationController {
 
     private final OrganizationService organizationService;
@@ -23,6 +26,7 @@ public class OrganizationController {
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<List<Organization>> getTree() {
         List<Organization> all = organizationService.getAllTree();
+        log.info("[OrgTree] returned {} orgs: {}", all.size(), all.stream().map(o -> o.getName() + "(className=" + o.getClassName() + ")").collect(Collectors.toList()));
         return R.ok(all);
     }
 
@@ -42,15 +46,13 @@ public class OrganizationController {
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> save(@RequestBody Organization org) {
         org.setStatus(1);
-        organizationService.save(org);
-        return R.ok();
+        return organizationService.save(org) ? R.ok() : R.fail("新增机构失败");
     }
 
     @PutMapping
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> update(@RequestBody Organization org) {
-        organizationService.updateById(org);
-        return R.ok();
+        return organizationService.updateById(org) ? R.ok() : R.fail("更新机构失败");
     }
 
     @DeleteMapping("/{id}")
