@@ -35,6 +35,7 @@ const loading = ref(false)
 const tableData = ref([])
 const canSelect = ref(true)
 const selectionTip = ref('')
+const currentPhaseLabel = ref('')
 
 function statusText(s) { return { 0: '待确认', 1: '已录取', 2: '已拒绝' }[s] || '未知' }
 function phaseText(p) { return { PHASE1: '第一阶段', PHASE2: '第二阶段', PHASE3: '第三阶段', PHASE4: '第四阶段' }[p] || p }
@@ -49,11 +50,16 @@ function formatTime(time) {
 async function loadPhase() {
   try {
     const res = await getMyPhase()
-    canSelect.value = res.data.canSelect
-    if (res.data.reason === 'submitted') {
+    canSelect.value = res.canSelect
+    currentPhaseLabel.value = '当前阶段：' + res.phase
+    if (res.reason === 'submitted') {
       selectionTip.value = '您已完成志愿提交，当前不可再次选择'
+    } else if (res.reason === 'access') {
+      selectionTip.value = '您不符合该阶段的选题条件'
+    } else if (res.reason === 'closed') {
+      selectionTip.value = '当前阶段时间窗口已关闭，暂无法选题'
     } else {
-      selectionTip.value = res.data.tip || ''
+      selectionTip.value = ''
     }
   } catch (e) { /* silent */ }
 }

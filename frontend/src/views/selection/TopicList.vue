@@ -4,7 +4,7 @@
     <template #header><span>可选课题</span></template>
 
     <el-alert v-if="!selectionAllowed" :title="selectionTip" type="warning" :closable="false" style="margin-bottom:16px;" />
-    <el-alert v-if="selectionAllowed && currentPhaseLabel" :title="currentPhaseLabel" type="info" :closable="false" style="margin-bottom:16px;" />
+    <el-alert :title="currentPhaseLabel" type="info" :closable="false" style="margin-bottom:16px;" />
     <el-alert v-if="advisorName" :title="'您的本科导师是 ' + advisorName + '，以下课题中标记 ⭐ 的是其出的题，供您优先参考'" type="success" :closable="false" style="margin-bottom:16px;" />
 
     <el-form :inline="true" :model="searchForm" class="search-form">
@@ -151,20 +151,28 @@ async function checkSelectionAllowed() {
   try {
     const res = await getMyPhase()
     selectionAllowed.value = res.canSelect
-    currentPhaseLabel.value = res.tip
-    // 根据 reason 区分提示文案
+    currentPhaseLabel.value = '当前阶段：' + getPhaseLabel(res.phase)
     if (res.reason === 'submitted') {
       selectionTip.value = '您已完成志愿提交，当前不可再次选择'
+    } else if (res.reason === 'access') {
+      selectionTip.value = '您不符合该阶段的选题条件'
     } else if (res.reason === 'closed') {
-      // 使用后端返回的tip（已包含阶段名称），不要硬编码覆盖
-      selectionTip.value = res.tip || '当前阶段时间窗口已关闭，暂无法选题'
+      selectionTip.value = getPhaseLabel(res.phase) + ' 时间窗口已关闭，暂无法选题'
     } else {
-      selectionTip.value = res.tip || ''
+      selectionTip.value = ''
     }
   } catch (e) {
-    // 网络异常时不清空已有的阶段标签，仅提示用户
     selectionAllowed.value = true
     selectionTip.value = '状态加载异常，请刷新页面重试'
+  }
+}
+
+function getPhaseLabel(phase) {
+  switch (phase) {
+    case 'PHASE1': return '第一阶段（双创/有本科导师学生优先选题）'
+    case 'PHASE2': return '第二阶段（普通学生自主选题）'
+    case 'PHASE3': return '第三阶段（补选）'
+    default: return '第四阶段（手动分配）'
   }
 }
 

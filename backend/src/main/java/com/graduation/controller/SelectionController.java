@@ -96,12 +96,14 @@ public class SelectionController {
             if ("submitted".equals(reason)) {
                 result.put("tip", "您已完成志愿提交，当前不可再次选择");
             } else if ("closed".equals(reason)) {
-                result.put("tip", "当前阶段（" + getPhaseLabel(phase) + "）时间窗口已关闭，暂无法选题");
+                result.put("tip", getPhaseLabel(phase) + " 时间窗口已关闭，暂无法选题");
+            } else if ("access".equals(reason)) {
+                result.put("tip", "您不符合该阶段的选题条件");
             } else {
                 result.put("tip", "当前无法选题，请联系管理员");
             }
         } else {
-            result.put("tip", "您的当前阶段：" + getPhaseLabel(phase));
+            result.put("tip", "当前阶段：" + getPhaseLabel(phase));
         }
         return R.ok(result);
     }

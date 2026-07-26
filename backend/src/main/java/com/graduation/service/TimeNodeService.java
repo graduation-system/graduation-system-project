@@ -28,4 +28,14 @@ public interface TimeNodeService extends IService<TimeNode> {
      * 获取某年级某个阶段的所有时间节点
      */
     List<TimeNode> getPhaseNodes(String phase, String grade);
+
+    /**
+     * 保存新节点并自动关闭同年级其他 SELECTION_P* 阶段
+     */
+    void saveWithExclusivePhase(TimeNode node);
+
+    /**
+     * 更新节点，如果 status 改为开启则自动关闭同年级其他 SELECTION_P* 阶段
+     */
+    void update(TimeNode node);
 }

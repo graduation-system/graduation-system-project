@@ -165,8 +165,24 @@ async function handleSubmit() {
 }
 
 async function toggleStatus(row) {
+  const newStatus = row.status === 1 ? 0 : 1
+  // 如果要点"开启"，检查同年级是否还有其他已开启的阶段
+  if (newStatus === 1 && /^SELECTION_P\d/.test(row.nodeCode)) {
+    const grade = row.targetGrade
+    const others = tableData.value.filter(r => r.status === 1 && r.id !== row.id && r.targetGrade === grade)
+    if (others.length > 0) {
+      const names = others.map(r => r.nodeName).join('、')
+      try {
+        await ElMessageBox.confirm(
+          `同年级已有 ${names} 处于开启状态，是否将它们全部关闭并开启"${row.nodeName}"？`,
+          '确认',
+          { confirmButtonText: '确认', cancelButtonText: '取消', type: 'warning' }
+        )
+      } catch { return }
+    }
+  }
   try {
-    await updateTimeNode({ id: row.id, status: row.status === 1 ? 0 : 1 })
+    await updateTimeNode({ id: row.id, status: newStatus })
     ElMessage.success('操作成功')
     loadData()
   } catch (e) { /* silent */ }

@@ -111,4 +111,20 @@ public class CacheHelper {
             evict(cacheName, keys);
         }
     }
+
+    /**
+     * 在事务提交后执行非 Spring Cache 的缓存操作，例如直接操作 RedisTemplate。
+     */
+    public void afterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
 }

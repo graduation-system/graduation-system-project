@@ -18,7 +18,6 @@ import com.graduation.service.TimeNodeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -112,6 +111,8 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
                 cacheHelper.evictAfterCommit("candidates", String.valueOf(s.getTeacherId()));
             }
         }
+        // selected_count 已在同一事务内更新，提交后必须让所有共享课题列表缓存失效。
+        cacheHelper.clearAfterCommit("availableTopics");
 
         log.info("学生提交志愿选择, studentId={}, phase={}, count={}", studentId, currentPhase, selections.size());
         saveOperationLog(studentId, student.getRealName(), "志愿选择", "提交" + selections.size() + "个志愿选择(阶段:" + currentPhase + ")", "STUDENT_SELECTION", studentId);
@@ -187,6 +188,7 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         cacheHelper.evictAfterCommit("candidates", String.valueOf(teacherId));
         // 课题的已选人数变化，影响可用课题列表
         cacheHelper.clearAfterCommit("availableTopics");
+        cacheHelper.clearAfterCommit("assignmentStudentPage");
 
         log.info("教师确认录取学生, studentId={}, teacherId={}, topicId={}", selection.getStudentId(), teacherId, selection.getTopicId());
         saveOperationLog(teacherId, "教师", "确认录取", "确认录取学生: " + selection.getStudentName(), "STUDENT_SELECTION", selection.getId());
@@ -241,54 +243,165 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             return "PHASE4";
         }
 
+        String grade = student.getGrade();
+
+        // 按年级查 TimeNode，找 status=1 且时间窗口内开放的阶段
+        for (int phaseNum = 1; phaseNum <= 4; phaseNum++) {
+            String baseCode = "SELECTION_P" + phaseNum;
+            String nodeCode = buildNodeCode(baseCode, grade);
+            if (timeNodeService.isNodeOpen(nodeCode, grade)) {
+                String result = "PHASE" + phaseNum;
+                log.info("getCurrentPhase: studentId={}, grade={}, found open node={} -> {}", studentId, grade, nodeCode, result);
+                return result;
+            }
+        }
+
+        log.info("getCurrentPhase: studentId={}, grade={}, no phase open yet", studentId, grade);
+        return "PHASE4";
+    }
+
+    /**
+     * 判断学生是否可以选题（考虑阶段开放状态 + 准入条件 + 已提交锁定）
+     */
+    @Override
+    @Cacheable(value = "myPhase", key = "'can_' + #studentId")
+    public boolean canSelect(Long studentId) {
+        String phase = getCurrentPhase(studentId);
+        boolean canSelect = canSelectWithPhase(studentId, phase);
+        log.info("canSelect: studentId={}, phase={}, result={}", studentId, phase, canSelect);
+        return canSelect;
+    }
+
+    private boolean canSelectWithPhase(Long studentId, String phase) {
+        if ("PHASE4".equals(phase)) {
+            return false;
+        }
+
+        SysUser student = sysUserMapper.selectById(studentId);
+        if (student == null) return false;
+
+        int phaseNum = Integer.parseInt(phase.replace("PHASE", ""));
         boolean isDoubleInnovation = student.getIsDoubleInnovation() != null && student.getIsDoubleInnovation() == 1;
         boolean hasAdvisor = student.getAdvisorId() != null;
         String grade = student.getGrade();
 
-        log.info("getCurrentPhase: studentId={}, grade={}, isDoubleInnovation={}, hasAdvisor={}",
-                studentId, grade, isDoubleInnovation, hasAdvisor);
+        // 查该学生在所有阶段的选题记录
+        List<StudentSelection> allSelections = studentSelectionMapper.selectList(
+                new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStudentId, studentId));
 
-        String result = "PHASE4";
+        boolean hasAnyRecord = !allSelections.isEmpty();
+        boolean hasConfirmed = allSelections.stream().anyMatch(s -> s.getStatus() == 1);
 
-        if (isDoubleInnovation || hasAdvisor) {
-            String nodeCode = buildNodeCode("SELECTION_P1", grade);
-            boolean open = isNodeOpen(nodeCode, grade);
-            log.info("getCurrentPhase: PHASE1, nodeCode={}, grade={}, isOpen={}", nodeCode, grade, open);
-            result = "PHASE1";
+        // 如果已被录取（任何阶段），后续阶段不能选
+        if (hasConfirmed) {
+            log.info("canSelectWithPhase: studentId={} already confirmed, blocked", studentId);
+            return false;
         }
 
-        List<StudentSelection> list = studentSelectionMapper.selectList(new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStudentId, studentId));
-
-        if(list==null || list.isEmpty()) {
-            result = "PHASE3";
+        // 检查该学生是否在当前阶段已提交过
+        String currentPhaseCode = "PHASE" + phaseNum;
+        long currentPhaseCount = allSelections.stream().filter(s -> currentPhaseCode.equals(s.getSelectionPhase())).count();
+        if (currentPhaseCount > 0) {
+            log.info("canSelectWithPhase: studentId={} already submitted in {}, blocked", studentId, currentPhaseCode);
+            return false;
         }
 
-        List<Integer> statusList = list.stream().map(StudentSelection::getStatus).toList();
+        // 如果有任何记录且其中有待确认(status=0)，结果未出前不能选其他阶段
+        boolean hasPending = allSelections.stream().anyMatch(s -> s.getStatus() == 0);
+        if (hasPending) {
+            log.info("canSelectWithPhase: studentId={} has pending selections, blocked", studentId);
+            return false;
+        }
 
-        boolean flag = false;
-        for (Integer status : statusList) {
-            if(status==1){
-                flag=true;
+        // 根据阶段检查准入条件
+        switch (phaseNum) {
+            case 1:
+                // 第一阶段：仅双创或有导师学生
+                return isDoubleInnovation || hasAdvisor;
+            case 2:
+                // 第二阶段：所有人可参与（含双创/有导师被拒的）
+                return true;
+            case 3:
+                // 第三阶段：所有人都可以补选，只要志愿全被拒或从未选题
+                if (!hasAnyRecord) return true; // 从未选题过
+                boolean allRejected = allSelections.stream()
+                        .allMatch(s -> s.getStatus() == 2);
+                return allRejected;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * 获取选题原因（用于前端提示）
+     * 返回值: null=可以选, "submitted"=已提交, "closed"=阶段关闭, "access"=不符合准入条件
+     */
+    @Override
+    public String getCanSelectReason(Long studentId) {
+        String phase = getCurrentPhase(studentId);
+
+        if ("PHASE4".equals(phase)) {
+            return "closed";
+        }
+
+        boolean canSelect = canSelectWithPhase(studentId, phase);
+        if (canSelect) return null;
+
+        SysUser student = sysUserMapper.selectById(studentId);
+        if (student == null) return "closed";
+
+        int phaseNum = Integer.parseInt(phase.replace("PHASE", ""));
+        boolean isDoubleInnovation = student.getIsDoubleInnovation() != null && student.getIsDoubleInnovation() == 1;
+        boolean hasAdvisor = student.getAdvisorId() != null;
+        String grade = student.getGrade();
+
+        // 查该学生的所有选题记录
+        List<StudentSelection> allSelections = studentSelectionMapper.selectList(
+                new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStudentId, studentId));
+
+        boolean hasAnyRecord = !allSelections.isEmpty();
+        boolean hasConfirmed = allSelections.stream().anyMatch(s -> s.getStatus() == 1);
+
+        // 已被录取 → 不能再选
+        if (hasConfirmed) {
+            return "submitted";
+        }
+
+        String currentPhaseCode = "PHASE" + phaseNum;
+        // 当前阶段已提交 → 不能再选
+        long currentPhaseCount = allSelections.stream().filter(s -> currentPhaseCode.equals(s.getSelectionPhase())).count();
+        if (currentPhaseCount > 0) {
+            return "submitted";
+        }
+
+        // 有待确认(status=0)，结果未出前不能选其他阶段
+        boolean hasPending = allSelections.stream().anyMatch(s -> s.getStatus() == 0);
+        if (hasPending) {
+            return "submitted";
+        }
+
+        // 检查准入条件
+        switch (phaseNum) {
+            case 1:
+                if (!(isDoubleInnovation || hasAdvisor)) return "access";
                 break;
-            }
+            case 2:
+                break; // 所有人都能选
+            case 3:
+                if (hasAnyRecord) {
+                    boolean allRejected = allSelections.stream()
+                            .allMatch(s -> s.getStatus() == 2);
+                    if (!allRejected) return "access";
+                }
+                break;
         }
 
-        // 如果存在一条已经被录取的数据就是阶段2
-        if (!isDoubleInnovation && !hasAdvisor && flag) {
-            String nodeCode = buildNodeCode("SELECTION_P2", grade);
-            boolean open = isNodeOpen(nodeCode, grade);
-            log.info("getCurrentPhase: PHASE2, nodeCode={}, grade={}, isOpen={}", nodeCode, grade, open);
-            result = "PHASE2";
+        // 阶段节点关闭
+        String phaseCode = buildNodeCode("SELECTION_P" + phaseNum, grade);
+        if (!isNodeOpen(phaseCode, grade)) {
+            return "closed";
         }
-
-        if(!isDoubleInnovation && !hasAdvisor && !flag) {
-            String nodeCode = buildNodeCode("SELECTION_P3", grade);
-            boolean open = isNodeOpen(nodeCode, grade);
-            log.info("getCurrentPhase: PHASE3, nodeCode={}, grade={}, isOpen={}", nodeCode, grade, open);
-            result = "PHASE3";
-        }
-
-        return result;
+        return null;
     }
 
     private String buildNodeCode(String baseCode, String grade) {
@@ -303,42 +416,6 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         return baseCode;
     }
 
-    @Override
-    @Cacheable(value = "myPhase", key = "'can_' + #studentId")
-    public boolean canSelect(Long studentId) {
-        SysUser student = sysUserMapper.selectById(studentId);
-        if (student == null) {
-            log.info("[CAN-SELECT] studentId={} NOT FOUND", studentId);
-            return false;
-        }
-
-        // 如果该学生已经在任何阶段提交过志愿，则不允许继续选题
-        LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(StudentSelection::getStudentId, studentId);
-        long count = count(wrapper);
-        log.info("[CAN-SELECT] studentId={}, grade={}, isDoubleInnovation={}, advisorId={}, existingSelectionCount={}",
-                studentId, student.getGrade(), student.getIsDoubleInnovation(), student.getAdvisorId(), count);
-        if (count > 0) {
-            log.info("[CAN-SELECT] studentId={} has {} selections, returning false", studentId, count);
-            return false;
-        }
-
-        boolean isDoubleInnovation = student.getIsDoubleInnovation() != null && student.getIsDoubleInnovation() == 1;
-        boolean hasAdvisor = student.getAdvisorId() != null;
-        String grade = student.getGrade();
-
-        // 用 getCurrentPhase 确定学生当前处于哪个阶段
-        String phase = getCurrentPhase(studentId);
-        log.info("[CAN-SELECT] studentId={}, currentPhase={}", studentId, phase);
-
-        // 根据当前阶段构建对应的节点编码并检查开放状态
-        String nodeCode = buildNodeCode("SELECTION_P" + phase.replace("PHASE", ""), grade);
-        log.info("[CAN-SELECT] checking node: nodeCode='{}', grade='{}'", nodeCode, grade);
-        boolean open = isNodeOpen(nodeCode, grade);
-        log.info("[CAN-SELECT] nodeCode='{}', isNodeOpen={}, returning {}", nodeCode, open, open);
-        return open;
-    }
-
     private boolean isNodeOpen(String nodeCode, String grade) {
         boolean result = timeNodeService.isNodeOpen(nodeCode, grade);
         log.info("isNodeOpen: nodeCode={}, grade={}, result={}", nodeCode, grade, result);
@@ -348,7 +425,6 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     /**
      * 重新计算指定课题的已选人数（只要学生选了就算，不管status）并更新到 project_topic 表
      */
-    @Async("asyncExecutor")
     public void updateSelectedCount(Long topicId) {
         int count = baseMapper.countSelectedStudentsByTopicId(topicId);
         ProjectTopic topic = projectTopicMapper.selectById(topicId);
@@ -357,43 +433,6 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             topic.setSelectedCount(count);
             projectTopicMapper.updateById(topic);
         }
-    }
-
-    @Override
-    public String getCanSelectReason(Long studentId) {
-        SysUser student = sysUserMapper.selectById(studentId);
-        if (student == null) {
-            log.info("[CAN-REASON] studentId={} NOT FOUND", studentId);
-            return "closed";
-        }
-
-        boolean isDoubleInnovation = student.getIsDoubleInnovation() != null && student.getIsDoubleInnovation() == 1;
-        boolean hasAdvisor = student.getAdvisorId() != null;
-        String grade = student.getGrade();
-
-        log.info("[CAN-REASON] studentId={}, grade={}, isDoubleInnovation={}, advisorId={}",
-                studentId, grade, isDoubleInnovation, hasAdvisor);
-
-        // 检查是否已提交过志愿 → 锁定
-        LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(StudentSelection::getStudentId, studentId);
-        long count = count(wrapper);
-        log.info("[CAN-REASON] existingSelectionCount={}", count);
-        if (count > 0) {
-            log.info("[CAN-REASON] studentId={} has selections, returning 'submitted'", studentId);
-            return "submitted";
-        }
-
-        // 检查当前阶段对应的时间节点是否开放
-        String phase = getCurrentPhase(studentId);
-        String nodeCode = buildNodeCode("SELECTION_P" + phase.replace("PHASE", ""), grade);
-        log.info("[CAN-REASON] currentPhase={}, checking nodeCode='{}', grade='{}'", phase, nodeCode, grade);
-        boolean open = isNodeOpen(nodeCode, grade);
-        log.info("[CAN-REASON] nodeCode='{}', isNodeOpen={}, returning {}", nodeCode, open, open ? null : "closed");
-        if (!open) {
-            return "closed";
-        }
-        return null;
     }
 
     private void saveOperationLog(Long userId, String userName, String type, String desc, String targetType, Long targetId) {

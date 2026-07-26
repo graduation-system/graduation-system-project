@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
@@ -122,5 +123,71 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
             cacheHelper.clearAfterCommit("myPhase");
         }
         return result;
+    }
+
+    /**
+     * 保存新节点，如果是 SELECTION_P* 则自动关闭同年级其他阶段
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void saveWithExclusivePhase(TimeNode node) {
+        applyExclusivePhase(node);
+        boolean result = super.save(node);
+        if (result) {
+            cacheHelper.clearAfterCommit("timeNode");
+            cacheHelper.clearAfterCommit("myPhase");
+        }
+    }
+
+    /**
+     * 更新节点：如果 status 改为开启且是 SELECTION_P* 类型，自动关闭同年级其他阶段
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void update(TimeNode node) {
+        if (node.getStatus() != null && node.getStatus() == 1) {
+            // 从数据库查已有记录的 nodeCode 和 targetGrade，不信任前端传入的脏数据
+            TimeNode existing = getById(node.getId());
+            if (existing != null && existing.getTargetGrade() != null
+                    && existing.getNodeCode() != null
+                    && existing.getNodeCode().matches("^SELECTION_P\\d.*")) {
+                LambdaQueryWrapper<TimeNode> wrapper = new LambdaQueryWrapper<>();
+                wrapper.eq(TimeNode::getTargetGrade, existing.getTargetGrade())
+                       .likeRight(TimeNode::getNodeCode, "SELECTION_P")
+                       .ne(TimeNode::getId, node.getId());
+                List<TimeNode> others = list(wrapper);
+                for (TimeNode other : others) {
+                    if (other.getStatus() != null && other.getStatus() == 1) {
+                        other.setStatus(0);
+                        updateById(other);
+                        log.info("[EXCLUSIVE] closed node {} for grade {}", other.getNodeCode(), existing.getTargetGrade());
+                    }
+                }
+            }
+        }
+        boolean result = super.updateById(node);
+        if (result) {
+            cacheHelper.clearAfterCommit("timeNode");
+            cacheHelper.clearAfterCommit("myPhase");
+        }
+    }
+
+    /**
+     * 新增节点时如果是 SELECTION_P*，自动关闭同年级其他已开启的阶段
+     */
+    private void applyExclusivePhase(TimeNode node) {
+        String nodeCode = node.getNodeCode();
+        if (nodeCode != null && nodeCode.matches("^SELECTION_P\\d.*") && node.getTargetGrade() != null) {
+            LambdaQueryWrapper<TimeNode> wrapper = new LambdaQueryWrapper<>();
+            wrapper.eq(TimeNode::getTargetGrade, node.getTargetGrade())
+                   .likeRight(TimeNode::getNodeCode, "SELECTION_P")
+                   .eq(TimeNode::getStatus, 1);
+            List<TimeNode> others = list(wrapper);
+            for (TimeNode other : others) {
+                other.setStatus(0);
+                updateById(other);
+                log.info("[EXCLUSIVE] closed node {} for grade {}", other.getNodeCode(), node.getTargetGrade());
+            }
+        }
     }
 }

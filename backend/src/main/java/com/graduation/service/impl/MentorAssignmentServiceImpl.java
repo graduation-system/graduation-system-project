@@ -111,6 +111,8 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
 
         // 自动分配后清除可用课题列表缓存（已选人数发生变化）
         cacheHelper.clearAfterCommit("availableTopics");
+        // 分配结果列表是按查询条件共享的，任意一条分配记录变化都会影响所有相关键。
+        cacheHelper.clearAfterCommit("assignmentStudentPage");
 
         log.info("自动分配完成, 共分配{}条记录", assignedCount);
         saveOperationLog(0L, "系统", "自动分配", "自动分配完成，共分配" + assignedCount + "名学生", "MENTOR_ASSIGNMENT", null);
@@ -188,6 +190,7 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         cacheHelper.evictAfterCommit("myPhase", "can_" + studentId);
         // 清除对应教师的候选人缓存
         cacheHelper.evictAfterCommit("candidates", String.valueOf(teacherId));
+        cacheHelper.clearAfterCommit("assignmentStudentPage");
 
         log.info("手动分配导师, studentId={}, teacherId={}, topicId={}", studentId, teacherId, topicId);
         saveOperationLog(studentId, student.getRealName(), "手动分配", "手动分配导师: 学生->教师: " + topic.getTeacherName(), "MENTOR_ASSIGNMENT", assignment.getId());
@@ -231,6 +234,7 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
                 cacheHelper.evictAfterCommit("candidates", String.valueOf(a.getTeacherId()));
             }
         }
+        cacheHelper.clearAfterCommit("assignmentStudentPage");
         return true;
     }
 

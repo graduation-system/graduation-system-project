@@ -13,6 +13,7 @@ import com.graduation.dto.UserImportDTO;
 import com.graduation.entity.Organization;
 import com.graduation.entity.SysUser;
 import com.graduation.mapper.OrganizationMapper;
+import com.graduation.mapper.StudentSelectionMapper;
 import com.graduation.mapper.SysUserMapper;
 import com.graduation.service.SysUserService;
 import com.graduation.vo.UserImportResultVO;
@@ -51,6 +52,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     // Use BCryptPasswordEncoder directly to avoid circular dependency with SecurityConfig
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final OrganizationMapper organizationMapper;
+    private final StudentSelectionMapper studentSelectionMapper;
     // Self-injection via Lazy to trigger @Transactional on batchInsertUsers
     @org.springframework.context.annotation.Lazy
     private SysUserServiceImpl self;
@@ -64,14 +66,21 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     public SysUser getByUsername(String username) {
-        if(redisTemplate.opsForValue().get("username:"+username)!=null){
-            String sysUserJSON = redisTemplate.opsForValue().get("username:" + username);
+        String redisKey = usernameCacheKey(username);
+        String sysUserJSON = redisTemplate.opsForValue().get(redisKey);
+        if (sysUserJSON != null && !"null".equals(sysUserJSON)) {
             return JSONObject.parseObject(sysUserJSON, SysUser.class);
-        }else{
-            SysUser sysUser = baseMapper.selectByUsername(username);
-            redisTemplate.opsForValue().set("username:"+username,JSONObject.toJSONString(sysUser),15, TimeUnit.DAYS);
-            return sysUser;
         }
+
+        SysUser sysUser = baseMapper.selectByUsername(username);
+        // 不缓存不存在的用户，避免用户后来创建或恢复后长期读到负缓存。
+        if (sysUser != null) {
+            redisTemplate.opsForValue().set(redisKey, JSONObject.toJSONString(sysUser), 15, TimeUnit.DAYS);
+        } else if (sysUserJSON != null) {
+            // 清理历史版本遗留的 "null" 负缓存。
+            redisTemplate.delete(redisKey);
+        }
+        return sysUser;
     }
 
     @Override
@@ -92,6 +101,10 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         updateWrapper.eq(SysUser::getId, userId).set(SysUser::getAdvisorId, advisorId);
         boolean result = update(updateWrapper);
 
+        if (!result) {
+            return false;
+        }
+
         // 修改导师会影响该学生的 myPhase 缓存（事务提交后执行）
         cacheHelper.evictAfterCommit("myPhase", "current_" + userId);
         cacheHelper.evictAfterCommit("myPhase", "can_" + userId);
@@ -104,8 +117,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (advisorId != null) {
             cacheHelper.evictAfterCommit("candidates", String.valueOf(advisorId));
         }
-        evictUserCache(userId);
-        return result;
+        evictUsernameCacheAfterCommit(user != null ? user.getUsername() : null);
+        return true;
     }
 
     @Override
@@ -119,6 +132,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     public boolean updateById(SysUser entity) {
+        SysUser existing = entity.getId() == null ? null : super.getById(entity.getId());
+        String oldUsername = existing != null ? existing.getUsername() : null;
         boolean result = super.updateById(entity);
         // 用户信息变更，清除 userList 缓存（事务提交后执行）
         if (result) {
@@ -128,11 +143,14 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 cacheHelper.evictAfterCommit("myPhase", "current_" + entity.getId());
                 cacheHelper.evictAfterCommit("myPhase", "can_" + entity.getId());
             }
-            // 清除 username 的 Redis 缓存，避免下次 getCurrentUser 读到旧数据
-            SysUser loaded = super.getById(entity.getId());
-            if (loaded != null && loaded.getUsername() != null) {
-                redisTemplate.delete("username:" + loaded.getUsername());
+            if (existing != null && entity.getIsDoubleInnovation() != null
+                    && !Objects.equals(existing.getIsDoubleInnovation(), entity.getIsDoubleInnovation())) {
+                evictCandidateCachesForStudentAfterCommit(entity.getId());
             }
+            // 同时清除旧、新用户名键，覆盖改名和普通资料修改两种情况。
+            SysUser loaded = super.getById(entity.getId());
+            evictUsernameCacheAfterCommit(oldUsername);
+            evictUsernameCacheAfterCommit(loaded != null ? loaded.getUsername() : null);
         }
         return result;
     }
@@ -145,7 +163,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (result) {
             evictUserRoleCacheAfterCommit();
             if (user != null && user.getUsername() != null) {
-                evictUserCache(user.getId());
+                // 删除后不能再通过 userId 回查用户，直接使用删除前的用户名。
+                evictUsernameCacheAfterCommit(user.getUsername());
             }
         }
         return result;
@@ -153,6 +172,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     public boolean updateDoubleInnovationFlag(Long userId, Integer flag) {
+        SysUser existing = getById(userId);
         LambdaUpdateWrapper<SysUser> updateWrapper = new LambdaUpdateWrapper<>();
         updateWrapper.eq(SysUser::getId, userId).set(SysUser::getIsDoubleInnovation, flag);
         boolean result = update(updateWrapper);
@@ -160,8 +180,27 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             evictUserRoleCacheAfterCommit();
             cacheHelper.evictAfterCommit("myPhase", "current_" + userId);
             cacheHelper.evictAfterCommit("myPhase", "can_" + userId);
+            if (existing != null && !Objects.equals(existing.getIsDoubleInnovation(), flag)) {
+                evictCandidateCachesForStudentAfterCommit(userId);
+            }
+            evictUsernameCacheAfterCommit(existing != null ? existing.getUsername() : null);
         }
         return result;
+    }
+
+    /**
+     * 候选人排序和展示包含学生的双创标记，只清理实际包含该学生的教师缓存。
+     */
+    private void evictCandidateCachesForStudentAfterCommit(Long studentId) {
+        studentSelectionMapper.selectByStudentId(studentId).stream()
+                .map(SysUserServiceImpl::getTeacherId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .forEach(teacherId -> cacheHelper.evictAfterCommit("candidates", String.valueOf(teacherId)));
+    }
+
+    private static Long getTeacherId(com.graduation.entity.StudentSelection selection) {
+        return selection.getTeacherId();
     }
 
     /**
@@ -440,6 +479,17 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         redisTemplate.opsForValue().set(redisKey, JSONObject.toJSONString(result), IMPORT_RESULT_TTL_MINUTES, TimeUnit.MINUTES);
     }
 
+    private String usernameCacheKey(String username) {
+        return "username:" + username;
+    }
+
+    private void evictUsernameCacheAfterCommit(String username) {
+        if (StrUtil.isBlank(username)) {
+            return;
+        }
+        cacheHelper.afterCommit(() -> redisTemplate.delete(usernameCacheKey(username)));
+    }
+
     @Override
     public void downloadTemplate(String roleType, HttpServletResponse response) throws IOException {
         List<UserImportDTO> data;
@@ -476,7 +526,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
         SysUser user = super.getById(userId);
         if (user != null && user.getUsername() != null) {
-            redisTemplate.delete("username:" + user.getUsername());
+            evictUsernameCacheAfterCommit(user.getUsername());
             log.info("[CACHE] evictUserCache - deleted username:{} for userId={}", user.getUsername(), userId);
         } else {
             log.warn("[CACHE] evictUserCache - userId={} not found or username is null", userId);

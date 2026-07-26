@@ -1,7 +1,6 @@
 package com.graduation.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.graduation.config.CacheHelper;
 import com.graduation.entity.MentorAssignment;
 import com.graduation.mapper.MentorAssignmentMapper;
 import com.graduation.result.PageResult;
@@ -28,7 +27,6 @@ public class AssignmentController {
     private final MentorAssignmentService assignmentService;
     private final StudentSelectionService selectionService;
     private final MentorAssignmentMapper assignmentMapper;
-    private final CacheHelper cacheHelper;
 
     @GetMapping("/my")
     @PreAuthorize("hasAnyAuthority('STUDENT','TEACHER')")
@@ -98,7 +96,7 @@ public class AssignmentController {
      */
     @GetMapping("/student-page")
     @PreAuthorize("hasAnyAuthority('STUDENT')")
-    @Cacheable(value = "assignmentStudentPage", key = "{#current + '_' + #size + '_' + #grade + '_' + #phase + '_' + #status + '_' + #studentName + '_' + #studentNo}")
+    @Cacheable(value = "assignmentStudentPage", key = "new org.springframework.cache.interceptor.SimpleKey(#current, #size, #grade, #phase, #status, #studentName, #studentNo)")
     public R<PageResult<Map<String, Object>>> studentPage(@RequestParam(defaultValue = "1") long current,
                                                            @RequestParam(defaultValue = "10") long size,
                                                            @RequestParam(required = false) String grade,
@@ -140,7 +138,6 @@ public class AssignmentController {
                                  @RequestParam Long teacherId,
                                  @RequestParam(defaultValue = "PHASE4") String phase) {
         assignmentService.manualAssign(studentId, oldTopicId, topicId, teacherId, phase);
-        cacheHelper.clearAfterCommit("assignmentStudentPage");
         return R.ok();
     }
 
@@ -155,7 +152,6 @@ public class AssignmentController {
             a.setIsPublicized(1);
         }
         assignmentService.publicizeBatch(list);
-        cacheHelper.clearAfterCommit("assignmentStudentPage");
         return R.ok();
     }
 }

@@ -59,14 +59,14 @@ public class TimeNodeController {
             return R.fail("节点编号已存在");
         }
         node.setStatus(1);
-        timeNodeService.save(node);
+        timeNodeService.saveWithExclusivePhase(node);
         return R.ok();
     }
 
     @PutMapping
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> update(@RequestBody com.graduation.entity.TimeNode node) {
-        timeNodeService.updateById(node);
+        timeNodeService.update(node);
         return R.ok();
     }
 

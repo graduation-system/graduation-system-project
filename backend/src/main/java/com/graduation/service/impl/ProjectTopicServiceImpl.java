@@ -117,7 +117,7 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
     }
 
     @Override
-    @Cacheable(value = "availableTopics", key = "{#majorId != null ? #majorId.toString() : 'null', #type != null ? #type : 'null', #keyword != null ? #keyword : 'null'}")
+    @Cacheable(value = "availableTopics", key = "new org.springframework.cache.interceptor.SimpleKey(#majorId, #type, #keyword)")
     public List<ProjectTopic> getAvailableTopics(Long majorId, String type, String keyword) {
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(ProjectTopic::getStatus, 1);
