@@ -417,14 +417,14 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
             List<Organization> matchedOrganizations = organizations.stream()
                     .filter(org -> "STUDENT".equals(roleType)
-                            ? "MAJOR".equals(org.getOrgType())
+                            ? "MAJOR".equals(org.getOrgType()) && dto.className().trim().equals(org.getClassName())
                             : "DEPT".equals(org.getOrgType()) || "MAJOR".equals(org.getOrgType()))
                     .toList();
             if (matchedOrganizations.isEmpty()) {
                 UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                 row.setRowNumber(rowNumber);
                 row.setReason("STUDENT".equals(roleType)
-                        ? "学生所属机构必须是专业: " + dto.orgName()
+                        ? "该专业下不存在该班级: " + dto.orgName() + " " + dto.className()
                         : "教师所属机构必须是系或专业: " + dto.orgName());
                 failedRows.add(row);
                 continue;
@@ -433,7 +433,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             if (matchedOrganizations.size() > 1) {
                 UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                 row.setRowNumber(rowNumber);
-                row.setReason("所属机构名称重复，请联系管理员处理: " + dto.orgName());
+                row.setReason("STUDENT".equals(roleType)
+                        ? "专业班级配置重复，请联系管理员处理: " + dto.orgName() + " " + dto.className()
+                        : "所属机构名称重复，请联系管理员处理: " + dto.orgName());
                 failedRows.add(row);
                 continue;
             }
