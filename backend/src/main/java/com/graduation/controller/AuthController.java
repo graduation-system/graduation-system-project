@@ -3,6 +3,7 @@ package com.graduation.controller;
 import com.graduation.config.CasProperties;
 import com.graduation.config.JwtUtil;
 import com.graduation.dto.LoginDTO;
+import com.graduation.dto.SwitchRoleDTO;
 import com.graduation.entity.SysUser;
 import com.graduation.result.R;
 import com.graduation.service.CasService;
@@ -46,27 +47,9 @@ public class AuthController {
                 return R.fail("账户不存在或已被禁用");
             }
 
-            // ====== 修改部分 开始 ======
-            // 定义权限优先级（从高到低）
-            List<String> rolePriority = Arrays.asList("COLLEGE_ADMIN", "DEPT_ADMIN", "TEACHER", "STUDENT");
-
-            String highestRole = null;
-            if (user.getRoleCodes() != null && !user.getRoleCodes().isEmpty()) {
-                // 按优先级遍历，用户拥有的第一个匹配的角色即为最高权限
-                for (String priorityRole : rolePriority) {
-                    for (String userRole : user.getRoleCodes().split(",")) {
-                        if (priorityRole.equals(userRole.trim())) {
-                            highestRole = priorityRole;
-                            break; // 找到最高权限，跳出内层循环
-                        }
-                    }
-                    if (highestRole != null) {
-                        break; // 已经找到最高权限，跳出外层循环
-                    }
-                }
-            }
-
-            String token = jwtUtil.generateToken(user.getUsername(), user.getRoleCodes());
+            // 首次登录默认进入权限最高的角色，后续可在前端手动切换。
+            String activeRole = highestRole(user.getRoleCodes());
+            String token = jwtUtil.generateToken(user.getUsername(), user.getRoleCodes(), activeRole);
             response.setHeader("Authorization", token);
             response.setHeader("Access-Token-Expire", String.valueOf(jwtUtil.parseToken(token).getExpiration().getTime()));
 
@@ -76,7 +59,7 @@ public class AuthController {
             vo.setUsername(user.getUsername());
             vo.setRealName(user.getRealName());
             vo.setRoles(user.getRoleCodes());
-            vo.setUserType(highestRole);
+            vo.setUserType(activeRole);
             vo.setGrade(user.getGrade());
             vo.setAdvisorId(user.getAdvisorId());
             if (user.getAdvisorId() != null) {
@@ -147,7 +130,7 @@ public class AuthController {
             }
             sysUserService.updateById(user);
 
-            String token = jwtUtil.generateToken(user.getUsername(), user.getRoleCodes());
+            String token = jwtUtil.generateToken(user.getUsername(), user.getRoleCodes(), highestRole(user.getRoleCodes()));
             log.info("CAS login succeeded: ticket={}, username={}", maskTicket(ticket), user.getUsername());
             redirect(response, "", token);
 
@@ -189,10 +172,62 @@ public class AuthController {
         vo.setUsername(user.getUsername());
         vo.setRealName(user.getRealName());
         vo.setRoles(user.getRoleCodes());
-        vo.setUserType(highestRole(user.getRoleCodes()));
+        String activeRole = jwtUtil.getActiveRoleFromToken(token);
+        vo.setUserType(hasRole(user.getRoleCodes(), activeRole) ? activeRole : highestRole(user.getRoleCodes()));
         vo.setGrade(user.getGrade());
         vo.setAdvisorId(user.getAdvisorId());
+        if (user.getAdvisorId() != null) {
+            SysUser advisor = sysUserService.getById(user.getAdvisorId());
+            vo.setAdvisorName(advisor != null ? advisor.getRealName() : null);
+        }
         return R.ok(vo);
+    }
+
+    /**
+     * 切换当前会话所使用的角色。目标角色必须属于当前登录用户，切换后签发新令牌。
+     */
+    @PostMapping("/switch-role")
+    public R<LoginVO> switchRole(@RequestBody SwitchRoleDTO dto,
+                                 @RequestHeader("Authorization") String authHeader,
+                                 HttpServletResponse response) {
+        String token = authHeader.replace("Bearer ", "");
+        String username = jwtUtil.getUsernameFromToken(token);
+        SysUser user = sysUserService.getByUsername(username);
+        String targetRole = dto == null || dto.getRole() == null ? null : dto.getRole().trim();
+        if (user == null || user.getStatus() != 1) {
+            return R.fail("账户不存在或已被禁用");
+        }
+        if (!hasRole(user.getRoleCodes(), targetRole)) {
+            return R.fail("无权切换到该角色");
+        }
+
+        String newToken = jwtUtil.generateToken(user.getUsername(), user.getRoleCodes(), targetRole);
+        response.setHeader("Authorization", newToken);
+        response.setHeader("Access-Token-Expire", String.valueOf(jwtUtil.parseToken(newToken).getExpiration().getTime()));
+
+        LoginVO vo = new LoginVO();
+        vo.setToken(newToken);
+        vo.setUserId(user.getId());
+        vo.setUsername(user.getUsername());
+        vo.setRealName(user.getRealName());
+        vo.setRoles(user.getRoleCodes());
+        vo.setUserType(targetRole);
+        vo.setGrade(user.getGrade());
+        vo.setAdvisorId(user.getAdvisorId());
+        if (user.getAdvisorId() != null) {
+            SysUser advisor = sysUserService.getById(user.getAdvisorId());
+            vo.setAdvisorName(advisor != null ? advisor.getRealName() : null);
+        }
+        return R.ok(vo);
+    }
+
+    private boolean hasRole(String roleCodes, String role) {
+        if (roleCodes == null || roleCodes.isBlank() || role == null || role.isBlank()) {
+            return false;
+        }
+        return Arrays.stream(roleCodes.split(","))
+                .map(String::trim)
+                .anyMatch(role::equals);
     }
 
     private String highestRole(String roleCodes) {

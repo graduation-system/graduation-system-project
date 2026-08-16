@@ -59,7 +59,21 @@
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="profile">个人中心</el-dropdown-item>
+                <el-dropdown-item disabled>
+                  当前身份：{{ roleLabel(userStore.userType) }}
+                </el-dropdown-item>
+                <template v-if="userStore.roleList.length > 1">
+                  <el-dropdown-item divided disabled>切换身份</el-dropdown-item>
+                  <el-dropdown-item
+                    v-for="role in userStore.roleList"
+                    :key="role"
+                    :command="`switch-role:${role}`"
+                    :disabled="role === userStore.userType"
+                  >
+                    {{ roleLabel(role) }}{{ role === userStore.userType ? '（当前）' : '' }}
+                  </el-dropdown-item>
+                </template>
+                <el-dropdown-item divided command="profile">个人中心</el-dropdown-item>
                 <el-dropdown-item command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -80,7 +94,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { getCasLogoutUrl } from '@/api/auth'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Reading, HomeFilled, Setting, UserFilled, User, DocumentChecked, Calendar, Document, List, EditPen, Upload, Plus, Files, Select, Search, Download, Fold, Expand, Memo } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -145,7 +159,33 @@ const menuList = computed(() => {
   return menus
 })
 
+const roleNameMap = {
+  COLLEGE_ADMIN: '学院管理员',
+  DEPT_ADMIN: '系管理员',
+  TEACHER: '教师',
+  STUDENT: '学生',
+}
+
+function roleLabel(role) {
+  return roleNameMap[role] || role
+}
+
+function roleHome(role) {
+  return role === 'STUDENT' ? '/student-dashboard' : '/dashboard'
+}
+
 async function handleCommand(command) {
+  if (command.startsWith('switch-role:')) {
+    const role = command.substring('switch-role:'.length)
+    try {
+      await userStore.switchRole(role)
+      ElMessage.success(`已切换为${roleLabel(role)}`)
+      await router.replace(roleHome(role))
+    } catch {
+      // 请求拦截器已展示错误信息，保留当前登录态和页面。
+    }
+    return
+  }
   if (command === 'profile') {
     router.push('/profile')
     return

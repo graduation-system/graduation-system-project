@@ -7,11 +7,11 @@
           <value>
             <TabSessionState>
               <option name="provider" value="codex" />
-              <option name="sessionId" value="01a009a4-de47-77d2-a4da-64dc3b935b3a" />
+              <option name="sessionId" value="01a009c5-dbd1-74d0-bcc7-7c035686b9d3" />
               <option name="cwd" value="C:\Users\M9293\Desktop\登录\graduation-system-project-master\graduation-system-project-son" />
               <option name="model" value="gpt-5.6-terra" />
               <option name="permissionMode" value="default" />
-              <option name="reasoningEffort" value="high" />
+              <option name="reasoningEffort" value="medium" />
             </TabSessionState>
           </value>
         </entry>

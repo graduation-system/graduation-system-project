@@ -21,14 +21,25 @@ public class JwtUtil {
         return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
-    public String generateToken(String username, String roles) {
+    /**
+     * 签发包含用户全部角色及当前会话角色的令牌。
+     */
+    public String generateToken(String username, String roles, String activeRole) {
         return Jwts.builder()
                 .subject(username)
                 .claim("roles", roles)
+                .claim("activeRole", activeRole)
                 .issuedAt(new java.util.Date())
                 .expiration(new java.util.Date(System.currentTimeMillis() + expiration))
                 .signWith(getSigningKey())
                 .compact();
+    }
+
+    /**
+     * 兼容旧调用：默认不指定当前角色。
+     */
+    public String generateToken(String username, String roles) {
+        return generateToken(username, roles, null);
     }
 
     public Claims parseToken(String token) {
@@ -45,6 +56,10 @@ public class JwtUtil {
 
     public String getRolesFromToken(String token) {
         return parseToken(token).get("roles", String.class);
+    }
+
+    public String getActiveRoleFromToken(String token) {
+        return parseToken(token).get("activeRole", String.class);
     }
 
     public boolean validateToken(String token) {
