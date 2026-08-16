@@ -8,6 +8,14 @@ export function getApprovedTopics(params) {
   return request({ url: '/topic/approved', method: 'get', params })
 }
 
+export function getApprovedTopicsByTeacher(teacherId, keyword) {
+  return request({
+    url: '/topic/approved-by-teacher',
+    method: 'get',
+    params: { teacherId, ...(keyword ? { keyword } : {}) }
+  })
+}
+
 export function getMyTopics() {
   return request({ url: '/topic/my', method: 'get' })
 }
@@ -24,6 +32,6 @@ export function reviewTopic(id, status, reason) {
   return request({ url: `/topic/review/${id}/${status}`, method: 'post', params: reason ? { reason } : {} })
 }
 
-export function deleteTopic(id) {
-  return request({ url: `/topic/${id}`, method: 'delete' })
+export function withdrawTopic(id) {
+  return request({ url: `/topic/${id}/withdraw`, method: 'post' })
 }

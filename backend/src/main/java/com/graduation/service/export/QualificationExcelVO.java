@@ -22,8 +22,8 @@ public class QualificationExcelVO {
     private String teacherNo;
 
     @ColumnWidth(20)
-    @ExcelProperty("所属专业")
-    private String majorName;
+    @ExcelProperty("申报专业")
+    private String majorNames;
 
     @ColumnWidth(20)
     @ExcelProperty("研究方向")

@@ -69,18 +69,31 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     public SysUser getByUsername(String username) {
         String redisKey = usernameCacheKey(username);
-        String sysUserJSON = redisTemplate.opsForValue().get(redisKey);
-        if (sysUserJSON != null && !"null".equals(sysUserJSON)) {
-            return JSONObject.parseObject(sysUserJSON, SysUser.class);
+        String cachedUserJson = null;
+
+        // Redis 仅作为缓存：缓存服务器不可用时必须继续查询 MySQL，不能阻断登录。
+        try {
+            cachedUserJson = redisTemplate.opsForValue().get(redisKey);
+            if (StrUtil.isNotBlank(cachedUserJson) && !"null".equals(cachedUserJson)) {
+                return JSONObject.parseObject(cachedUserJson, SysUser.class);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[CACHE] Redis read failed for username={}, falling back to database: {}",
+                    username, e.getMessage());
         }
 
         SysUser sysUser = baseMapper.selectByUsername(username);
         // 不缓存不存在的用户，避免用户后来创建或恢复后长期读到负缓存。
-        if (sysUser != null) {
-            redisTemplate.opsForValue().set(redisKey, JSONObject.toJSONString(sysUser), 15, TimeUnit.DAYS);
-        } else if (sysUserJSON != null) {
-            // 清理历史版本遗留的 "null" 负缓存。
-            redisTemplate.delete(redisKey);
+        try {
+            if (sysUser != null) {
+                redisTemplate.opsForValue().set(redisKey, JSONObject.toJSONString(sysUser), 15, TimeUnit.DAYS);
+            } else if (cachedUserJson != null) {
+                // 清理历史版本遗留的 "null" 负缓存。
+                redisTemplate.delete(redisKey);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[CACHE] Redis write failed for username={}, database result will still be used: {}",
+                    username, e.getMessage());
         }
         return sysUser;
     }
@@ -110,6 +123,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         // 修改导师会影响该学生的 myPhase 缓存（事务提交后执行）
         cacheHelper.evictAfterCommit("myPhase", "current_" + userId);
         cacheHelper.evictAfterCommit("myPhase", "can_" + userId);
+        cacheHelper.bumpStudentDashboardVersionAfterCommit(userId);
         // 也影响 userList 缓存（因为列表可能包含导师信息）
         evictUserRoleCacheAfterCommit();
         // 清除旧导师和新导师的候选人缓存
@@ -128,6 +142,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         boolean result = super.save(entity);
         if (result) {
             evictUserRoleCacheAfterCommit();
+            // 学生新增会影响按条件缓存的导师分配分页。
+            cacheHelper.clearAfterCommit("assignmentStudentPage");
         }
         return result;
     }
@@ -144,11 +160,15 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             if (entity.getId() != null) {
                 cacheHelper.evictAfterCommit("myPhase", "current_" + entity.getId());
                 cacheHelper.evictAfterCommit("myPhase", "can_" + entity.getId());
+                cacheHelper.bumpStudentDashboardVersionAfterCommit(entity.getId());
             }
-            if (existing != null && entity.getIsDoubleInnovation() != null
-                    && !Objects.equals(existing.getIsDoubleInnovation(), entity.getIsDoubleInnovation())) {
+            // 候选人列表关联 sys_user，班级、年级、双创标记等资料变化都会影响展示或阶段结果。
+            if (entity.getId() != null) {
                 evictCandidateCachesForStudentAfterCommit(entity.getId());
+                bumpStudentDashboardsForAdvisorAfterCommit(entity.getId());
             }
+            // 分配分页同样关联 sys_user（姓名、学号、年级、班级、状态），任意用户变更后统一失效。
+            cacheHelper.clearAfterCommit("assignmentStudentPage");
             // 同时清除旧、新用户名键，覆盖改名和普通资料修改两种情况。
             SysUser loaded = super.getById(entity.getId());
             evictUsernameCacheAfterCommit(oldUsername);
@@ -164,6 +184,12 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         boolean result = super.removeById(id);
         if (result) {
             evictUserRoleCacheAfterCommit();
+            // 删除学生会影响分配分页；其候选人信息来自 sys_user 联表，也需要按关联教师失效。
+            cacheHelper.clearAfterCommit("assignmentStudentPage");
+            if (user != null && user.getId() != null) {
+                evictCandidateCachesForStudentAfterCommit(user.getId());
+                bumpStudentDashboardsForAdvisorAfterCommit(user.getId());
+            }
             if (user != null && user.getUsername() != null) {
                 // 删除后不能再通过 userId 回查用户，直接使用删除前的用户名。
                 evictUsernameCacheAfterCommit(user.getUsername());
@@ -182,6 +208,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             evictUserRoleCacheAfterCommit();
             cacheHelper.evictAfterCommit("myPhase", "current_" + userId);
             cacheHelper.evictAfterCommit("myPhase", "can_" + userId);
+            cacheHelper.bumpStudentDashboardVersionAfterCommit(userId);
             if (existing != null && !Objects.equals(existing.getIsDoubleInnovation(), flag)) {
                 evictCandidateCachesForStudentAfterCommit(userId);
             }
@@ -191,7 +218,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     }
 
     /**
-     * 候选人排序和展示包含学生的双创标记，只清理实际包含该学生的教师缓存。
+     * 候选人列表关联学生资料（班级、年级、双创标记及阶段结果），
+     * 只清理实际包含该学生志愿记录的教师缓存。
      */
     private void evictCandidateCachesForStudentAfterCommit(Long studentId) {
         studentSelectionMapper.selectByStudentId(studentId).stream()
@@ -199,6 +227,16 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 .filter(Objects::nonNull)
                 .distinct()
                 .forEach(teacherId -> cacheHelper.evictAfterCommit("candidates", String.valueOf(teacherId)));
+    }
+
+    /**
+     * 学生工作台会展示本科导师姓名；教师资料变更时仅刷新实际关联该教师的学生。
+     */
+    private void bumpStudentDashboardsForAdvisorAfterCommit(Long advisorId) {
+        list(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getAdvisorId, advisorId)
+                .like(SysUser::getRoleCodes, "STUDENT"))
+                .forEach(student -> cacheHelper.bumpStudentDashboardVersionAfterCommit(student.getId()));
     }
 
     private static Long getTeacherId(com.graduation.entity.StudentSelection selection) {
@@ -481,6 +519,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
         saveImportResultToRedis(taskId, result);
         evictUserRoleCacheAfterCommit();
+        // 批量导入学生后，按学生表查询的分配分页需要整体失效。
+        cacheHelper.clearAfterCommit("assignmentStudentPage");
 
         log.info("导入任务完成, taskId={}, total={}, success={}, skipped={}, failed={}",
                 taskId, result.getTotalCount(), successCount, skippedCount, failedRows.size());

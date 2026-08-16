@@ -14,9 +14,12 @@
     <el-table :data="tableData" stripe border v-loading="loading">
       <el-table-column prop="teacherName" label="教师" width="90" />
       <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
-      <el-table-column prop="majorName" label="所属专业" width="140" />
-      <el-table-column prop="topicType" label="类型" width="100" />
-      <el-table-column prop="difficultyLevel" label="难度" width="70" />
+      <el-table-column prop="primaryTargetMajorName" label="主要面向专业" width="140" />
+      <el-table-column label="类型" width="100">
+        <template #default="{ row }">
+          {{ formatTopicType(row.topicType) }}
+        </template>
+      </el-table-column>
       <el-table-column prop="isEnterprise" label="校企协同" width="80">
         <template #default="{ row }">
           <el-tag v-if="row.isEnterprise === 1" type="success" size="small">是</el-tag>
@@ -58,6 +61,7 @@
 </template>
 
 <script setup>
+import { formatTopicType } from '@/utils/topicType'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getTopicPage, reviewTopic } from '@/api/topic'
@@ -68,8 +72,8 @@ const filterStatus = ref(null)
 const reviewVisible = ref(false)
 const reviewForm = reactive({ id: null, status: 1, reason: '' })
 
-function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger', 3: 'info', 4: 'info' }[s] || 'info' }
-function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过', 3: '已选用', 4: '已停用' }[s] || '未知' }
+function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger', 3: 'info' }[s] || 'info' }
+function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过', 3: '已撤销' }[s] || '未知' }
 
 async function loadData() {
   loading.value = true

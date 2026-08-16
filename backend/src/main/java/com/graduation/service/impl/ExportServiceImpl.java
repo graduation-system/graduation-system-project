@@ -109,7 +109,7 @@ public class ExportServiceImpl implements ExportService {
             vo.setIndex(i + 1);
             vo.setTeacherName(q.getTeacherName());
             vo.setTeacherNo(q.getTeacherNo());
-            vo.setMajorName(q.getMajorName());
+            vo.setMajorNames(q.getMajorNames());
             vo.setResearchDirection(q.getResearchDirection());
             vo.setGuidanceHistory(q.getGuidanceHistory());
             vo.setResearchAchievements(q.getResearchAchievements());
@@ -149,14 +149,13 @@ public class ExportServiceImpl implements ExportService {
             vo.setTopicCode(t.getTopicCode());
             vo.setTopicName(t.getTopicName());
             vo.setTeacherName(t.getTeacherName());
-            vo.setMajorName(t.getMajorName());
+            vo.setPrimaryTargetMajorName(t.getPrimaryTargetMajorName());
             vo.setTopicType(t.getTopicType());
             vo.setIsEnterpriseText(t.getIsEnterprise() == 1 ? "是" : "否");
             vo.setEnterpriseName(t.getEnterpriseName());
             vo.setAbstractContent(t.getAbstractContent());
             vo.setTechRoute(t.getTechRoute());
             vo.setExpectedResult(t.getExpectedResult());
-            vo.setDifficultyLevel(t.getDifficultyLevel());
             vo.setSelectedCount(t.getSelectedCount() != null ? t.getSelectedCount() : 0);
             return vo;
         }).collect(ArrayList::new, (l, v) -> l.add(v), ArrayList::addAll);
@@ -404,7 +403,7 @@ public class ExportServiceImpl implements ExportService {
                 vo.setTopicName(topic.getTopicName());
                 vo.setTeacherName(topic.getTeacherName());
                 vo.setEnterpriseName(topic.getEnterpriseName());
-                vo.setMajorName(topic.getMajorName());
+                vo.setPrimaryTargetMajorName(topic.getPrimaryTargetMajorName());
                 vo.setStudentName("-");
                 vo.setStudentNo("-");
                 excelData.add(vo);
@@ -415,7 +414,7 @@ public class ExportServiceImpl implements ExportService {
                     vo.setTopicName(topic.getTopicName());
                     vo.setTeacherName(topic.getTeacherName());
                     vo.setEnterpriseName(topic.getEnterpriseName());
-                    vo.setMajorName(topic.getMajorName());
+                    vo.setPrimaryTargetMajorName(topic.getPrimaryTargetMajorName());
                     vo.setStudentName(s.getStudentName());
                     vo.setStudentNo(s.getStudentNo());
                     excelData.add(vo);

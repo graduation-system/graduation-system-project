@@ -67,28 +67,50 @@
       />
     </div>
 
-    <el-dialog v-model="assignVisible" title="手动分配" width="500px" destroy-on-close>
-      <el-form :model="assignForm" label-width="80px">
+    <el-dialog v-model="assignVisible" title="手动分配" width="620px" destroy-on-close>
+      <el-form :model="assignForm" label-width="90px">
         <el-form-item label="学生">
           <el-input :value="assignForm.studentName" disabled />
         </el-form-item>
-        <el-form-item label="课题" prop="topicId">
-          <el-select v-model="assignForm.topicId" placeholder="请选择课题" style="width: 100%;" @change="onTopicChange">
-            <el-option v-for="item in topics" :key="item.id" :label="item.topicName" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="导师" prop="teacherId">
-          <el-select v-model="assignForm.teacherId" placeholder="请选择导师" style="width: 100%;">
+        <el-form-item label="指导导师" prop="teacherId" required>
+          <el-select
+            v-model="assignForm.teacherId"
+            filterable
+            clearable
+            placeholder="请先选择导师"
+            style="width: 100%;"
+            @change="onTeacherChange"
+          >
             <el-option v-for="item in teachers" :key="item.id" :label="item.realName" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="阶段">
-          <el-select v-model="assignForm.phase" style="width: 100%;">
-            <el-option label="第一阶段" value="PHASE1" />
-            <el-option label="第二阶段" value="PHASE2" />
-            <el-option label="第三阶段" value="PHASE3" />
-            <el-option label="第四阶段" value="PHASE4" />
+        <el-form-item label="导师课题" prop="topicId" required>
+          <el-select
+            v-model="assignForm.topicId"
+            filterable
+            clearable
+            :loading="topicLoading"
+            :disabled="!assignForm.teacherId"
+            :placeholder="assignForm.teacherId ? '请选择该导师名下的已通过课题' : '请先选择导师'"
+            popper-class="manual-topic-select-popper"
+            style="width: 100%;"
+          >
+            <el-option v-for="item in topics" :key="item.id" :label="topicLabel(item)" :value="item.id">
+              <div class="topic-option">
+                <span>{{ item.topicCode || '未编号' }} · {{ item.topicName }}</span>
+                <small>{{ item.primaryTargetMajorName || '未设置专业' }} · 已选 {{ item.selectedCount || 0 }} 人</small>
+              </div>
+            </el-option>
           </el-select>
+        </el-form-item>
+        <el-form-item label="阶段">
+          <el-input value="第四阶段（手动分配）" disabled />
+        </el-form-item>
+        <el-form-item v-if="assignForm.teacherId && !topicLoading && topics.length === 0" label="提示">
+          <el-alert title="该导师当前没有已审核通过的课题，请更换导师。" type="warning" :closable="false" />
+        </el-form-item>
+        <el-form-item v-if="selectedTopic" label="确认预览">
+          <el-alert class="assignment-preview" :title="`确认分配：${assignForm.studentName} → ${selectedTeacherName} → ${selectedTopic.topicName}`" type="success" :closable="false" show-icon />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -100,10 +122,10 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getAssignmentPage, manualAssign } from '@/api/assignment'
-import { getApprovedTopics } from '@/api/topic'
+import { getApprovedTopicsByTeacher } from '@/api/topic'
 import { getUserList } from '@/api/user'
 
 const loading = ref(false)
@@ -112,12 +134,16 @@ const topics = ref([])
 const teachers = ref([])
 const assignVisible = ref(false)
 const submitting = ref(false)
+const topicLoading = ref(false)
 
 const searchForm = reactive({ grade: '', phase: '', studentName: '', studentNo: '', status: null })
 
 const pagination = reactive({ current: 1, size: 10, total: 0 })
 
 const assignForm = reactive({ studentId: null, studentName: '', oldTopicId: null, topicId: null, teacherId: null, phase: 'PHASE4' })
+
+const selectedTopic = computed(() => topics.value.find(item => item.id === assignForm.topicId) || null)
+const selectedTeacherName = computed(() => teachers.value.find(item => item.id === assignForm.teacherId)?.realName || '未选择导师')
 
 function statusType(s) {
   if (s === null || s === undefined || s === '' || s === 'null') return 'info'
@@ -156,27 +182,46 @@ function onPageChange(current) {
   loadData()
 }
 
-async function loadTopics() {
-  try { topics.value = await getApprovedTopics({}) } catch (e) { /* silent */ }
+async function loadTopics(teacherId) {
+  if (!teacherId) {
+    topics.value = []
+    return
+  }
+  topicLoading.value = true
+  try {
+    topics.value = await getApprovedTopicsByTeacher(teacherId)
+  } catch (e) {
+    topics.value = []
+  } finally {
+    topicLoading.value = false
+  }
 }
 
 async function loadTeachers() {
   try { teachers.value = await getUserList({ roleType: 'TEACHER' }) } catch (e) { /* silent */ }
 }
 
-function handleAssign(row) {
+async function handleAssign(row) {
   assignForm.studentId = row.studentId
   assignForm.studentName = row.studentName
   assignForm.oldTopicId = row.topicId || null
-  assignForm.topicId = row.topicId || null
   assignForm.teacherId = row.teacherId || null
+  assignForm.topicId = null
   assignForm.phase = 'PHASE4'
   assignVisible.value = true
+  await loadTopics(assignForm.teacherId)
+  if (topics.value.some(item => item.id === row.topicId)) {
+    assignForm.topicId = row.topicId
+  }
 }
 
-function onTopicChange() {
-  const topic = topics.value.find(t => t.id === assignForm.topicId)
-  if (topic) assignForm.teacherId = topic.teacherId
+function onTeacherChange(teacherId) {
+  assignForm.topicId = null
+  loadTopics(teacherId)
+}
+
+function topicLabel(topic) {
+  return `${topic.topicCode || '未编号'} · ${topic.topicName}`
 }
 
 async function handleConfirm() {
@@ -199,11 +244,33 @@ async function handleConfirm() {
   } catch (e) { /* silent */ } finally { submitting.value = false }
 }
 
-onMounted(() => { loadData(); loadTopics(); loadTeachers() })
+onMounted(() => { loadData(); loadTeachers() })
 </script>
 
 <style scoped lang="scss">
 .search-form {
   margin-bottom: 16px;
+}
+
+.topic-option {
+  display: flex;
+  flex-direction: column;
+  line-height: 20px;
+}
+
+.topic-option small {
+  color: #909399;
+}
+
+:global(.manual-topic-select-popper .el-select-dropdown__item) {
+  height: auto;
+  min-height: 52px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  line-height: normal;
+}
+
+.assignment-preview {
+  width: 100%;
 }
 </style>

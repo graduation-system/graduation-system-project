@@ -8,7 +8,7 @@ spring:
     name: graduation-system
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/graduation_system?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://localhost:3306/graduation_system_backup?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
     username: root
     password: yufan
     hikari:
@@ -60,7 +60,7 @@ jwt:
 
 # CAS
 cas:
-  base-path: https://mycas.hut.edu.cn/cas
+  base-path: http://mycas.hut.edu.cn/cas
 
 # Knife4j
 knife4j:

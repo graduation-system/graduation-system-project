@@ -15,6 +15,7 @@
       <el-table-column prop="grade" label="年级" width="80" />
       <el-table-column prop="className" label="班级" width="90" />
       <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
+      <el-table-column prop="primaryTargetMajorName" label="主要面向专业" width="150" />
       <el-table-column prop="teacherName" label="导师" width="100" />
       <el-table-column prop="assignmentPhase" label="阶段" width="100" />
       <el-table-column prop="assignMethod" label="方式" width="90">

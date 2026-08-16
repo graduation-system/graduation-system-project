@@ -24,7 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -83,8 +86,8 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             selection.setStudentName(student.getRealName());
             selection.setStudentNo(student.getUsername());
             selection.setGrade(student.getGrade());
-            selection.setMajorId(topic.getMajorId());
-            selection.setMajorName(topic.getMajorName());
+            selection.setMajorId(topic.getPrimaryTargetMajorId());
+            selection.setMajorName(topic.getPrimaryTargetMajorName());
             selection.setTopicId(vol.getTopicId());
             selection.setTopicName(topic.getTopicName());
             selection.setTeacherId(topic.getTeacherId());
@@ -106,6 +109,7 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         cacheHelper.evictAfterCommit("mySelections", String.valueOf(studentId));
         cacheHelper.evictAfterCommit("myPhase", "current_" + studentId);
         cacheHelper.evictAfterCommit("myPhase", "can_" + studentId);
+        cacheHelper.bumpStudentDashboardVersionAfterCommit(studentId);
         for (StudentSelection s : selections) {
             if (s.getTeacherId() != null) {
                 cacheHelper.evictAfterCommit("candidates", String.valueOf(s.getTeacherId()));
@@ -137,21 +141,40 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void confirmStudent(Long studentSelectionId, Long teacherId) {
-        StudentSelection selection = getById(studentSelectionId);
-        if (selection == null) {
+        // 先取得学生ID，再锁定该学生的全部志愿记录，避免两个教师并发确认同一学生。
+        StudentSelection requested = getById(studentSelectionId);
+        if (requested == null) {
             throw new RuntimeException("选题记录不存在");
         }
-        if (!selection.getTeacherId().equals(teacherId)) {
+
+        Long studentId = requested.getStudentId();
+        List<StudentSelection> lockedSelections =
+                studentSelectionMapper.selectByStudentIdForUpdate(studentId);
+        StudentSelection selection = lockedSelections.stream()
+                .filter(item -> Objects.equals(item.getId(), studentSelectionId))
+                .findFirst()
+                .orElseThrow(() -> new RuntimeException("选题记录不存在"));
+
+        if (!Objects.equals(selection.getTeacherId(), teacherId)) {
             throw new RuntimeException("无权操作此记录");
         }
-        if (selection.getStatus() != 0) {
+        if (!Objects.equals(selection.getStatus(), 0)) {
             throw new RuntimeException("该学生已处理，无需重复确认");
         }
 
-        // 检查该学生是否已经被任何导师录取
-        int assignedCount = baseMapper.countStudentAssigned(selection.getStudentId());
-        if (assignedCount > 0) {
+        // 行锁生效后再检查，保证同一个学生在并发确认时只能有一个成功。
+        boolean hasAcceptedSelection = lockedSelections.stream()
+                .anyMatch(item -> Objects.equals(item.getStatus(), 1));
+        if (hasAcceptedSelection) {
             throw new RuntimeException("该学生已被录取，无法重复确认");
+        }
+
+        // 导师分配表也是最终归属数据，防止历史/并发分配再次产生第二条当前分配。
+        List<MentorAssignment> assignments = assignmentMapper.selectByStudentIdForUpdate(studentId);
+        boolean hasActiveAssignment = assignments.stream()
+                .anyMatch(item -> item.getStatus() != null && item.getStatus() >= 1 && item.getStatus() <= 3);
+        if (hasActiveAssignment) {
+            throw new RuntimeException("该学生已有导师分配，无法重复确认");
         }
 
         int currentCount = baseMapper.countByTeacherId(teacherId);
@@ -159,11 +182,13 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             throw new RuntimeException("该教师已达到最大指导学生数量上限(8人)");
         }
 
-        int updated = baseMapper.confirmStudent(studentSelectionId, teacherId);
-        if (updated == 0) {
+        int updated = studentSelectionMapper.confirmStudent(studentSelectionId, teacherId);
+        if (updated != 1) {
             throw new RuntimeException("该学生已被其他老师录取或状态已变更");
         }
 
+        // 当前志愿录取后，同一学生其他待确认志愿自动失效，保留完整志愿历史。
+        studentSelectionMapper.rejectOtherPendingByStudentId(studentId, studentSelectionId);
 
         MentorAssignment assignment = new MentorAssignment();
         assignment.setStudentId(selection.getStudentId());
@@ -180,48 +205,57 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         assignment.setIsPublicized(0);
         assignmentMapper.insert(assignment);
 
-        // 只清该学生和该教师的缓存（事务提交后执行）
-        Long sid = selection.getStudentId();
-        cacheHelper.evictAfterCommit("mySelections", String.valueOf(sid));
-        cacheHelper.evictAfterCommit("myPhase", "current_" + sid);
-        cacheHelper.evictAfterCommit("myPhase", "can_" + sid);
-        cacheHelper.evictAfterCommit("candidates", String.valueOf(teacherId));
-        // 课题的已选人数变化，影响可用课题列表
-        cacheHelper.clearAfterCommit("availableTopics");
-        cacheHelper.clearAfterCommit("assignmentStudentPage");
+        Set<Long> affectedTeacherIds = collectTeacherIds(lockedSelections);
+        cacheHelper.evictStudentSelectionCachesAfterCommit(studentId, affectedTeacherIds, true);
 
-        log.info("教师确认录取学生, studentId={}, teacherId={}, topicId={}", selection.getStudentId(), teacherId, selection.getTopicId());
-        saveOperationLog(teacherId, "教师", "确认录取", "确认录取学生: " + selection.getStudentName(), "STUDENT_SELECTION", selection.getId());
+        log.info("教师确认录取学生, studentId={}, teacherId={}, topicId={}, rejectedOtherPending=true",
+                selection.getStudentId(), teacherId, selection.getTopicId());
+        saveOperationLog(teacherId, "教师", "确认录取", "确认录取学生: " + selection.getStudentName(),
+                "STUDENT_SELECTION", selection.getId());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void rejectStudent(Long studentSelectionId, Long teacherId) {
-        StudentSelection selection = getById(studentSelectionId);
-        if (selection == null) {
+        StudentSelection requested = getById(studentSelectionId);
+        if (requested == null) {
             throw new RuntimeException("选题记录不存在");
         }
-        if (!selection.getTeacherId().equals(teacherId)) {
+
+        Long studentId = requested.getStudentId();
+        List<StudentSelection> lockedSelections =
+                studentSelectionMapper.selectByStudentIdForUpdate(studentId);
+        StudentSelection selection = lockedSelections.stream()
+                .filter(item -> Objects.equals(item.getId(), studentSelectionId))
+                .findFirst()
+                .orElseThrow(() -> new RuntimeException("选题记录不存在"));
+
+        if (!Objects.equals(selection.getTeacherId(), teacherId)) {
             throw new RuntimeException("无权操作此记录");
         }
-        if (selection.getStatus() != 0) {
+        if (!Objects.equals(selection.getStatus(), 0)) {
             throw new RuntimeException("该学生已处理，无需重复操作");
         }
 
         selection.setStatus(2);
         updateById(selection);
 
-        // 只清该学生和该教师的缓存（事务提交后执行）
-        Long sid = selection.getStudentId();
-        cacheHelper.evictAfterCommit("mySelections", String.valueOf(sid));
-        cacheHelper.evictAfterCommit("myPhase", "current_" + sid);
-        cacheHelper.evictAfterCommit("myPhase", "can_" + sid);
-        cacheHelper.evictAfterCommit("candidates", String.valueOf(teacherId));
-        // 课题的已选人数变化，影响可用课题列表
-        cacheHelper.clearAfterCommit("availableTopics");
+        cacheHelper.evictStudentSelectionCachesAfterCommit(
+                studentId, collectTeacherIds(lockedSelections), false);
 
         log.info("教师拒绝学生, studentId={}, teacherId={}", selection.getStudentId(), teacherId);
-        saveOperationLog(teacherId, "教师", "拒绝录取", "拒绝学生: " + selection.getStudentName(), "STUDENT_SELECTION", selection.getId());
+        saveOperationLog(teacherId, "教师", "拒绝录取", "拒绝学生: " + selection.getStudentName(),
+                "STUDENT_SELECTION", selection.getId());
+    }
+
+    private Set<Long> collectTeacherIds(List<StudentSelection> selections) {
+        Set<Long> teacherIds = new HashSet<>();
+        for (StudentSelection item : selections) {
+            if (item.getTeacherId() != null) {
+                teacherIds.add(item.getTeacherId());
+            }
+        }
+        return teacherIds;
     }
 
     @Override

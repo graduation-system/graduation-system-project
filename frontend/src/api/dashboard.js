@@ -23,3 +23,7 @@ export function getTopicType() {
 export function getDeptProgress() {
   return request({ url: '/dashboard/dept-progress', method: 'get' })
 }
+
+export function getStudentDashboard() {
+  return request({ url: '/dashboard/student', method: 'get' })
+}

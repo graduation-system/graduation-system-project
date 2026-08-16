@@ -7,6 +7,12 @@
     <select id="selectByStudentId" resultType="com.graduation.entity.MentorAssignment">
         SELECT * FROM mentor_assignment WHERE student_id = #{studentId} ORDER BY create_time DESC
     </select>
+    <select id="selectByStudentIdForUpdate" resultType="com.graduation.entity.MentorAssignment">
+        SELECT * FROM mentor_assignment
+        WHERE student_id = #{studentId}
+        ORDER BY create_time DESC, id DESC
+        FOR UPDATE
+    </select>
     <select id="countByTeacherId" resultType="int">
         SELECT COUNT(*) FROM mentor_assignment WHERE teacher_id = #{teacherId} AND status IN (1,2,3)
     </select>
@@ -20,6 +26,7 @@
         <result column="className" property="className"/>
         <result column="topicId" property="topicId"/>
         <result column="topicName" property="topicName"/>
+        <result column="primaryTargetMajorName" property="primaryTargetMajorName"/>
         <result column="teacherId" property="teacherId"/>
         <result column="teacherName" property="teacherName"/>
         <result column="assignmentPhase" property="assignmentPhase"/>
@@ -39,6 +46,7 @@
             s.class_name AS className,
             a.topic_id AS topicId,
             a.topic_name AS topicName,
+            p.primary_target_major_name AS primaryTargetMajorName,
             a.teacher_id AS teacherId,
             a.teacher_name AS teacherName,
             a.assignment_phase AS assignmentPhase,
@@ -48,6 +56,7 @@
             a.create_time AS createTime
         FROM sys_user s
         LEFT JOIN mentor_assignment a ON s.id = a.student_id
+        LEFT JOIN project_topic p ON p.id = a.topic_id
         WHERE s.role_codes LIKE '%STUDENT%' AND s.status = 1
             AND (#{grade} IS NULL OR s.grade = #{grade})
             AND (#{phase} IS NULL OR a.assignment_phase = #{phase})

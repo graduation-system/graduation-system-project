@@ -86,7 +86,7 @@ public class AuthController {
             log.info("Local login succeeded: username={}", user.getUsername());
             return R.ok(vo);
         } catch (Exception e) {
-            log.warn("Local login failed: username={}, reason={}", dto.getUsername(), e.getClass().getSimpleName());
+            log.warn("Local login failed: username={}, reason={}", dto.getUsername(), e.getClass().getSimpleName(), e);
             return R.fail("用户名或密码错误");
         }
     }

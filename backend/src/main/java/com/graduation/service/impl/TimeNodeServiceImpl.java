@@ -110,28 +110,31 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
         }
         boolean result = super.save(entity);
         if (result) {
-            cacheHelper.clearAfterCommit("timeNode");
-            cacheHelper.clearAfterCommit("myPhase");
+            refreshTimeNodeCachesAfterCommit(entity.getTargetGrade());
         }
         return result;
     }
 
     @Override
     public boolean updateById(TimeNode entity) {
+        TimeNode existing = entity.getId() == null ? null : super.getById(entity.getId());
         boolean result = super.updateById(entity);
         if (result) {
-            cacheHelper.clearAfterCommit("timeNode");
-            cacheHelper.clearAfterCommit("myPhase");
+            refreshTimeNodeCachesAfterCommit(existing != null ? existing.getTargetGrade() : entity.getTargetGrade());
+            if (entity.getTargetGrade() != null
+                    && (existing == null || !entity.getTargetGrade().equals(existing.getTargetGrade()))) {
+                cacheHelper.bumpStudentDashboardGradeVersionAfterCommit(entity.getTargetGrade());
+            }
         }
         return result;
     }
 
     @Override
     public boolean removeById(Serializable id) {
+        TimeNode existing = getById(id);
         boolean result = super.removeById(id);
         if (result) {
-            cacheHelper.clearAfterCommit("timeNode");
-            cacheHelper.clearAfterCommit("myPhase");
+            refreshTimeNodeCachesAfterCommit(existing != null ? existing.getTargetGrade() : null);
         }
         return result;
     }
@@ -145,8 +148,7 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
         applyExclusivePhase(node);
         boolean result = super.save(node);
         if (result) {
-            cacheHelper.clearAfterCommit("timeNode");
-            cacheHelper.clearAfterCommit("myPhase");
+            refreshTimeNodeCachesAfterCommit(node.getTargetGrade());
         }
     }
 
@@ -156,6 +158,7 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void update(TimeNode node) {
+        TimeNode persisted = node.getId() == null ? null : getById(node.getId());
         if (node.getStatus() != null && node.getStatus() == 1) {
             // 从数据库查已有记录的 nodeCode 和 targetGrade，不信任前端传入的脏数据
             TimeNode existing = getById(node.getId());
@@ -178,8 +181,11 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
         }
         boolean result = super.updateById(node);
         if (result) {
-            cacheHelper.clearAfterCommit("timeNode");
-            cacheHelper.clearAfterCommit("myPhase");
+            refreshTimeNodeCachesAfterCommit(persisted != null ? persisted.getTargetGrade() : node.getTargetGrade());
+            if (node.getTargetGrade() != null
+                    && (persisted == null || !node.getTargetGrade().equals(persisted.getTargetGrade()))) {
+                cacheHelper.bumpStudentDashboardGradeVersionAfterCommit(node.getTargetGrade());
+            }
         }
     }
 
@@ -200,5 +206,11 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
                 log.info("[EXCLUSIVE] closed node {} for grade {}", other.getNodeCode(), node.getTargetGrade());
             }
         }
+    }
+
+    private void refreshTimeNodeCachesAfterCommit(String grade) {
+        cacheHelper.clearAfterCommit("timeNode");
+        cacheHelper.clearAfterCommit("myPhase");
+        cacheHelper.bumpStudentDashboardGradeVersionAfterCommit(grade);
     }
 }

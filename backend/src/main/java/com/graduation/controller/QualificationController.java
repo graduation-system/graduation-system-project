@@ -43,7 +43,7 @@ public class QualificationController {
         Page<TeacherQualification> page = new Page<>(current, size);
         LambdaQueryWrapper<TeacherQualification> wrapper = new LambdaQueryWrapper<>();
         if (status != null) wrapper.eq(TeacherQualification::getStatus, status);
-        if (majorId != null) wrapper.eq(TeacherQualification::getMajorId, majorId);
+        if (majorId != null) wrapper.apply("FIND_IN_SET({0}, major_ids)", majorId);
         wrapper.orderByDesc(TeacherQualification::getCreateTime);
         Page<TeacherQualification> result = qualificationService.page(page, wrapper);
         return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
@@ -73,12 +73,20 @@ public class QualificationController {
         return R.ok();
     }
 
+    @PostMapping("/{id}/withdraw")
+    @PreAuthorize("hasAnyAuthority('TEACHER')")
+    public R<Void> withdraw(@PathVariable Long id, Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        qualificationService.withdrawQualification(id, user.getId());
+        return R.ok();
+    }
+
     @GetMapping("/list")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','TEACHER')")
     public R<List<TeacherQualification>> list(@RequestParam(required = false) Long majorId) {
         LambdaQueryWrapper<TeacherQualification> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(TeacherQualification::getStatus, 1);
-        if (majorId != null) wrapper.eq(TeacherQualification::getMajorId, majorId);
+        if (majorId != null) wrapper.apply("FIND_IN_SET({0}, major_ids)", majorId);
         wrapper.orderByDesc(TeacherQualification::getCreateTime);
         return R.ok(qualificationService.list(wrapper));
     }

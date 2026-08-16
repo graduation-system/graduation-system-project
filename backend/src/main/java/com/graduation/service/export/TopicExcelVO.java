@@ -20,8 +20,8 @@ public class TopicExcelVO {
     private String topicName;
 
     @ColumnWidth(20)
-    @ExcelProperty("所属专业")
-    private String majorName;
+    @ExcelProperty("主要面向专业")
+    private String primaryTargetMajorName;
 
     @ColumnWidth(20)
     @ExcelProperty("课题类型")
@@ -46,10 +46,6 @@ public class TopicExcelVO {
     @ColumnWidth(20)
     @ExcelProperty("预期成果")
     private String expectedResult;
-
-    @ColumnWidth(15)
-    @ExcelProperty("难度等级")
-    private String difficultyLevel;
 
     @ColumnWidth(20)
     @ExcelProperty("指导教师")

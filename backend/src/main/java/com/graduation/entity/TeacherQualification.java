@@ -16,8 +16,8 @@ public class TeacherQualification {
     private String teacherName;
     private String teacherNo;
     private Long deptId;
-    private Long majorId;
-    private String majorName;
+    private String majorIds;
+    private String majorNames;
     private String academicYear;
     private String researchDirection;
     private String guidanceHistory;

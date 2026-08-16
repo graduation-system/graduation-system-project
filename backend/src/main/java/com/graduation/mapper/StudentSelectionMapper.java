@@ -11,6 +11,7 @@ import java.util.List;
 @Mapper
 public interface StudentSelectionMapper extends BaseMapper<StudentSelection> {
     List<StudentSelection> selectByStudentId(@Param("studentId") Long studentId);
+    List<StudentSelection> selectByStudentIdForUpdate(@Param("studentId") Long studentId);
     List<StudentSelection> selectByTopicId(@Param("topicId") Long topicId);
     List<StudentSelection> selectByTeacherId(@Param("teacherId") Long teacherId);
     List<StudentSelectionVO> selectByTeacherIdVO(@Param("teacherId") Long teacherId);
@@ -21,4 +22,5 @@ public interface StudentSelectionMapper extends BaseMapper<StudentSelection> {
     int countDistinctSelectedStudents(@Param("topicIds") List<Long> topicIds);
     int countDistinctSelectedStudentsByMajor(@Param("majorIds") List<Long> majorIds);
     int confirmStudent(@Param("id") Long studentSelectionId,@Param("teacherId") Long teacherId);
+    int rejectOtherPendingByStudentId(@Param("studentId") Long studentId, @Param("keepId") Long keepId);
 }

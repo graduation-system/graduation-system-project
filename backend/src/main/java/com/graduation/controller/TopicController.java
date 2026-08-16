@@ -29,15 +29,13 @@ public class TopicController {
     public R<PageResult<ProjectTopic>> page(@RequestParam(defaultValue = "1") long current,
                                              @RequestParam(defaultValue = "10") long size,
                                              @RequestParam(required = false) Integer status,
-                                             @RequestParam(required = false) String keyword,
-                                             @RequestParam(required = false) Long majorId) {
+                                             @RequestParam(required = false) String keyword) {
         Page<ProjectTopic> page = new Page<>(current, size);
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
         if (status != null) wrapper.eq(ProjectTopic::getStatus, status);
         if (keyword != null && !keyword.isEmpty()) {
             wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword).or().like(ProjectTopic::getTopicCode, keyword));
         }
-        if (majorId != null) wrapper.eq(ProjectTopic::getMajorId, majorId);
         wrapper.orderByDesc(ProjectTopic::getCreateTime);
         Page<ProjectTopic> result = topicService.page(page, wrapper);
         return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
@@ -45,10 +43,16 @@ public class TopicController {
 
     @GetMapping("/approved")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','TEACHER','STUDENT')")
-    public R<List<ProjectTopic>> approvedTopics(@RequestParam(required = false) Long majorId,
-                                                  @RequestParam(required = false) String keyword) {
+    public R<List<ProjectTopic>> approvedTopics(@RequestParam(required = false) String keyword) {
         // 复用 availableTopics 的缓存逻辑，因为 approved 和 available 都是 status=1
-        return R.ok(topicService.getAvailableTopics(majorId, null, keyword));
+        return R.ok(topicService.getAvailableTopics(null, keyword));
+    }
+
+    @GetMapping("/approved-by-teacher")
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<List<ProjectTopic>> approvedTopicsByTeacher(@RequestParam Long teacherId,
+                                                          @RequestParam(required = false) String keyword) {
+        return R.ok(topicService.getAvailableTopicsByTeacher(teacherId, keyword));
     }
 
     @GetMapping("/my")
@@ -81,11 +85,11 @@ public class TopicController {
         return R.ok();
     }
 
-    @DeleteMapping("/{id}")
+    @PostMapping("/{id}/withdraw")
     @PreAuthorize("hasAnyAuthority('TEACHER')")
-    public R<Void> deleteTopic(@PathVariable Long id, Authentication auth) {
+    public R<Void> withdrawTopic(@PathVariable Long id, Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
-        topicService.deleteTopic(id, user.getId());
+        topicService.withdrawTopic(id, user.getId());
         return R.ok();
     }
 }

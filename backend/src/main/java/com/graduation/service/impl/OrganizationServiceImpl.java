@@ -12,8 +12,13 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
 @Service
@@ -29,8 +34,13 @@ public class OrganizationServiceImpl extends ServiceImpl<OrganizationMapper, Org
         LambdaQueryWrapper<Organization> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Organization::getOrgType, "MAJOR");
         wrapper.eq(Organization::getStatus, 1);
-        wrapper.orderByAsc(Organization::getSortOrder);
-        return list(wrapper);
+        wrapper.orderByAsc(Organization::getSortOrder).orderByAsc(Organization::getId);
+
+        // 同一院系下同名的多条记录代表不同年级/班级，而不是不同逻辑专业。
+        // 面向资格申报、课题申报等“专业”选择场景时，仅返回一个代表记录。
+        Map<String, Organization> logicalMajors = list(wrapper).stream()
+                .collect(Collectors.toMap(this::logicalMajorKey, Function.identity(), (first, ignored) -> first, LinkedHashMap::new));
+        return new ArrayList<>(logicalMajors.values());
     }
 
     @Override
@@ -105,6 +115,10 @@ public class OrganizationServiceImpl extends ServiceImpl<OrganizationMapper, Org
             cacheHelper.clearAfterCommit("organizations");
         }
         return result;
+    }
+
+    private String logicalMajorKey(Organization organization) {
+        return String.valueOf(organization.getParentId()) + "|" + organization.getName().trim();
     }
 
     private String generateOrganizationCode(String orgType) {

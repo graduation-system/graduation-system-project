@@ -12,6 +12,7 @@ import java.util.Map;
 public interface MentorAssignmentMapper extends BaseMapper<MentorAssignment> {
     List<MentorAssignment> selectByTeacherId(@Param("teacherId") Long teacherId);
     List<MentorAssignment> selectByStudentId(@Param("studentId") Long studentId);
+    List<MentorAssignment> selectByStudentIdForUpdate(@Param("studentId") Long studentId);
     int countByTeacherId(@Param("teacherId") Long teacherId);
 
     List<Map<String, Object>> selectAssignmentPage(@Param("grade") String grade,

@@ -121,10 +121,9 @@ public class SelectionController {
 
     @GetMapping("/topics/available")
     @PreAuthorize("hasAnyAuthority('STUDENT','TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
-    public R<List<ProjectTopic>> availableTopics(@RequestParam(required = false) Long majorId,
-                                                   @RequestParam(required = false) String type,
-                                                   @RequestParam(required = false) String keyword) {
-        return R.ok(topicService.getAvailableTopics(majorId, type, keyword));
+    public R<List<ProjectTopic>> availableTopics(@RequestParam(required = false) String type,
+                                                    @RequestParam(required = false) String keyword) {
+        return R.ok(topicService.getAvailableTopics(type, keyword));
     }
 
     @GetMapping("/candidates")

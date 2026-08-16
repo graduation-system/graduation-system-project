@@ -19,3 +19,7 @@ export function submitQualification(data) {
 export function reviewQualification(id, status, reason) {
   return request({ url: `/qualification/review/${id}/${status}`, method: 'post', params: reason ? { reason } : {} })
 }
+
+export function withdrawQualification(id) {
+  return request({ url: `/qualification/${id}/withdraw`, method: 'post' })
+}

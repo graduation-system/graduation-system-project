@@ -6,15 +6,17 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.graduation.config.CacheHelper;
 import com.graduation.dto.TopicDTO;
 import com.graduation.entity.OperationLog;
+import com.graduation.entity.Organization;
 import com.graduation.entity.ProjectTopic;
 import com.graduation.entity.SysUser;
+import com.graduation.entity.TeacherQualification;
 import com.graduation.mapper.OperationLogMapper;
+import com.graduation.mapper.OrganizationMapper;
 import com.graduation.mapper.ProjectTopicMapper;
 import com.graduation.mapper.SysUserMapper;
 import com.graduation.service.ProjectTopicService;
 import com.graduation.service.TeacherQualificationService;
 import com.graduation.service.TimeNodeService;
-import com.graduation.entity.TeacherQualification;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
@@ -22,8 +24,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -34,6 +42,7 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
 
     private final OperationLogMapper operationLogMapper;
     private final SysUserMapper sysUserMapper;
+    private final OrganizationMapper organizationMapper;
     private final TimeNodeService timeNodeService;
     private final TeacherQualificationService teacherQualificationService;
     private final CacheHelper cacheHelper;
@@ -53,36 +62,36 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
             throw new RuntimeException("教师用户不存在");
         }
 
-        // 导师资格校验：教师需至少有一条已通过或待审的资格申请
-        if (dto.getMajorId() != null) {
-            List<TeacherQualification> quals = teacherQualificationService.getByTeacherId(teacherId);
-            boolean hasQual = quals.stream()
-                    .anyMatch(q -> q.getStatus() == 1 && q.getMajorId() != null && q.getMajorId().equals(dto.getMajorId()));
-            if (!hasQual) {
-                throw new RuntimeException("您尚未获得该专业的导师资格，请先提交导师资格申请并通过审核");
-            }
+        List<Long> targetMajorIds = parseMajorIds(dto.getTargetMajorIds());
+        if (targetMajorIds.isEmpty()) {
+            throw new RuntimeException("请至少选择一个面向专业");
         }
+        if (dto.getPrimaryTargetMajorId() == null || !targetMajorIds.contains(dto.getPrimaryTargetMajorId())) {
+            throw new RuntimeException("主要面向专业必须包含在面向专业中");
+        }
+
+        validateTeacherQualifications(teacherId, targetMajorIds);
+        Map<Long, Organization> majors = getValidMajors(targetMajorIds);
 
         ProjectTopic topic = new ProjectTopic();
         topic.setTopicCode("TOPIC-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         topic.setTopicName(dto.getTopicName());
-        topic.setMajorId(dto.getMajorId());
-        topic.setMajorName(dto.getMajorName() != null ? dto.getMajorName() : "");
-        topic.setTargetMajorIds(dto.getTargetMajorIds());
+        topic.setPrimaryTargetMajorId(dto.getPrimaryTargetMajorId());
+        topic.setPrimaryTargetMajorName(majors.get(dto.getPrimaryTargetMajorId()).getName());
+        topic.setTargetMajorIds(joinIds(targetMajorIds));
+        topic.setTargetMajorNames(targetMajorIds.stream().map(id -> majors.get(id).getName()).collect(Collectors.joining(",")));
         topic.setTopicType(dto.getTopicType());
         topic.setIsEnterprise(dto.getIsEnterprise());
         topic.setEnterpriseName(dto.getEnterpriseName());
         topic.setAbstractContent(dto.getAbstractContent());
         topic.setTechRoute(dto.getTechRoute());
         topic.setExpectedResult(dto.getExpectedResult());
-        topic.setDifficultyLevel(dto.getDifficultyLevel());
         topic.setTeacherId(teacherId);
         topic.setTeacherName(teacher.getRealName());
         topic.setStatus(0);
         topic.setSelectedCount(0);
         save(topic);
 
-        // 课题提交后清空课题相关缓存（所有学生都能看见）
         cacheHelper.clearAfterCommit("availableTopics");
 
         log.info("提交课题, teacherId={}, topicId={}, topicName={}", teacherId, topic.getId(), topic.getTopicName());
@@ -106,7 +115,6 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         topic.setReviewTime(LocalDateTime.now());
         updateById(topic);
 
-        // 审核后清空课题相关缓存
         cacheHelper.clearAfterCommit("availableTopics");
 
         SysUser reviewer = sysUserMapper.selectById(reviewerId);
@@ -117,14 +125,29 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
     }
 
     @Override
-    @Cacheable(value = "availableTopics", key = "new org.springframework.cache.interceptor.SimpleKey(#majorId, #type, #keyword)")
-    public List<ProjectTopic> getAvailableTopics(Long majorId, String type, String keyword) {
+    @Cacheable(value = "availableTopics", key = "new org.springframework.cache.interceptor.SimpleKey(#type, #keyword)")
+    public List<ProjectTopic> getAvailableTopics(String type, String keyword) {
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(ProjectTopic::getStatus, 1);
-        if (majorId != null) wrapper.eq(ProjectTopic::getMajorId, majorId);
-        if (type != null && !type.isEmpty()) wrapper.eq(ProjectTopic::getTopicType, type);
+        if (type != null && !type.isEmpty()) {
+            wrapper.eq(ProjectTopic::getTopicType, type);
+        }
         if (keyword != null && !keyword.isEmpty()) {
             wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword));
+        }
+        wrapper.orderByDesc(ProjectTopic::getCreateTime);
+        return list(wrapper);
+    }
+
+    @Override
+    @Cacheable(value = "availableTopics", key = "new org.springframework.cache.interceptor.SimpleKey('teacher', #teacherId, #keyword)")
+    public List<ProjectTopic> getAvailableTopicsByTeacher(Long teacherId, String keyword) {
+        LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(ProjectTopic::getStatus, 1)
+                .eq(ProjectTopic::getTeacherId, teacherId);
+        if (keyword != null && !keyword.isEmpty()) {
+            wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword)
+                    .or().like(ProjectTopic::getTopicCode, keyword));
         }
         wrapper.orderByDesc(ProjectTopic::getCreateTime);
         return list(wrapper);
@@ -142,23 +165,68 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void deleteTopic(Long id, Long teacherId) {
+    public void withdrawTopic(Long id, Long teacherId) {
         ProjectTopic topic = getById(id);
         if (topic == null) {
             throw new RuntimeException("课题不存在");
         }
         if (!topic.getTeacherId().equals(teacherId)) {
-            throw new RuntimeException("无权删除该课题");
+            throw new RuntimeException("无权撤销该课题申报");
         }
-        if (topic.getStatus() != 0) {
-            throw new RuntimeException("仅待审核状态的课题可以删除");
+        if (topic.getStatus() != 0 && topic.getStatus() != 2) {
+            throw new RuntimeException("仅待审核或不通过状态的课题可以撤销申报");
         }
-        removeById(id);
+        if (topic.getSelectedCount() != null && topic.getSelectedCount() > 0) {
+            throw new RuntimeException("已有学生选择该课题，无法撤销申报");
+        }
+
+        topic.setStatus(3);
+        updateById(topic);
         cacheHelper.clearAfterCommit("availableTopics");
 
         SysUser teacher = sysUserMapper.selectById(teacherId);
-        log.info("删除课题, id={}, topicName={}, teacher={}", id, topic.getTopicName(), teacher != null ? teacher.getRealName() : "unknown");
-        saveOperationLog(teacherId, teacher != null ? teacher.getRealName() : "unknown", "课题删除", "删除课题: " + topic.getTopicName(), "PROJECT_TOPIC", id);
+        log.info("撤销课题申报, id={}, topicName={}, teacher={}", id, topic.getTopicName(), teacher != null ? teacher.getRealName() : "unknown");
+        saveOperationLog(teacherId, teacher != null ? teacher.getRealName() : "unknown", "课题撤销", "撤销课题申报: " + topic.getTopicName(), "PROJECT_TOPIC", id);
+    }
+
+    private void validateTeacherQualifications(Long teacherId, List<Long> targetMajorIds) {
+        boolean allQualified = targetMajorIds.stream()
+                .allMatch(majorId -> teacherQualificationService.isQualified(teacherId, majorId));
+        if (!allQualified) {
+            throw new RuntimeException("面向专业只能选择已审核通过导师资格的专业");
+        }
+    }
+
+    private Map<Long, Organization> getValidMajors(Collection<Long> majorIds) {
+        Map<Long, Organization> majors = organizationMapper.selectBatchIds(majorIds).stream()
+                .filter(org -> "MAJOR".equals(org.getOrgType()) && Integer.valueOf(1).equals(org.getStatus()))
+                .collect(Collectors.toMap(Organization::getId, Function.identity()));
+        if (majors.size() != majorIds.size()) {
+            throw new RuntimeException("所选面向专业不存在或已停用");
+        }
+        return majors;
+    }
+
+    private List<Long> parseMajorIds(String rawIds) {
+        if (rawIds == null || rawIds.isBlank()) {
+            return List.of();
+        }
+        LinkedHashSet<Long> ids = new LinkedHashSet<>();
+        for (String rawId : rawIds.split(",")) {
+            if (rawId == null || rawId.isBlank()) {
+                continue;
+            }
+            try {
+                ids.add(Long.parseLong(rawId.trim()));
+            } catch (NumberFormatException e) {
+                throw new RuntimeException("面向专业参数格式不正确");
+            }
+        }
+        return new ArrayList<>(ids);
+    }
+
+    private String joinIds(List<Long> ids) {
+        return ids.stream().map(String::valueOf).collect(Collectors.joining(","));
     }
 
     private void checkTimeNode(String nodeCode, String grade, String actionName) {

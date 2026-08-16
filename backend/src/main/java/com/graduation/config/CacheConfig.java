@@ -65,6 +65,7 @@ public class CacheConfig {
                 .withCacheConfiguration("candidates", defaultConfig.entryTtl(Duration.ofMinutes(3)))
                 .withCacheConfiguration("userList", defaultConfig.entryTtl(Duration.ofMinutes(10)))
                 .withCacheConfiguration("timeNode", defaultConfig.entryTtl(Duration.ofSeconds(30)))
+                .withCacheConfiguration("studentDashboard", defaultConfig.entryTtl(Duration.ofMinutes(2)))
                 .build();
     }
 }

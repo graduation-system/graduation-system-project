@@ -3,7 +3,7 @@
     <template #header><span>我的资质申报</span></template>
 
     <el-table :data="tableData" stripe border v-loading="loading">
-      <el-table-column prop="majorName" label="申报专业" width="150" />
+      <el-table-column prop="majorNames" label="申报专业" width="150" />
       <el-table-column prop="researchDirection" label="研究方向" show-overflow-tooltip />
       <el-table-column prop="academicYear" label="学年" width="110" />
       <el-table-column prop="status" label="状态" width="100">
@@ -18,6 +18,11 @@
       <el-table-column prop="createTime" label="提交时间" width="170">
         <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
       </el-table-column>
+      <el-table-column label="操作" width="120" fixed="right">
+        <template #default="{ row }">
+          <el-button v-if="row.status === 0 || row.status === 2" type="warning" link @click="handleWithdraw(row)">撤销申报</el-button>
+        </template>
+      </el-table-column>
     </el-table>
     <el-empty v-if="!loading && tableData.length === 0" description="暂无申报记录" />
   </el-card>
@@ -25,13 +30,29 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { getMyQualifications } from '@/api/qualification'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { getMyQualifications, withdrawQualification } from '@/api/qualification'
 
 const loading = ref(false)
 const tableData = ref([])
 
-function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger' }[s] || 'info' }
-function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过' }[s] || '未知' }
+function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger', 3: 'info' }[s] || 'info' }
+function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过', 3: '已撤销' }[s] || '未知' }
+
+async function handleWithdraw(row) {
+  try {
+    await ElMessageBox.confirm(`确定撤销资格申报吗？撤销后不可恢复。`, '提示', { type: 'warning' })
+    await withdrawQualification(row.id)
+    ElMessage.success('已撤销申报')
+    await loadData()
+  } catch (e) { /* cancelled or failed */ }
+}
+
+async function loadData() {
+  loading.value = true
+  try { tableData.value = await getMyQualifications() } catch (e) { /* silent */ }
+  finally { loading.value = false }
+}
 
 function formatTime(time) {
   if (!time) return ''
@@ -40,9 +61,5 @@ function formatTime(time) {
   return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
-onMounted(async () => {
-  loading.value = true
-  try { tableData.value = await getMyQualifications() } catch (e) { /* silent */ }
-  finally { loading.value = false }
-})
+onMounted(loadData)
 </script>

@@ -2,19 +2,33 @@ package com.graduation.config;
 
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 @Component
 public class CacheHelper {
 
-    private final CacheManager cacheManager;
+    private static final String STUDENT_DASHBOARD_CACHE = "studentDashboard";
+    private static final String STUDENT_DASHBOARD_VERSION_PREFIX = "studentDashboard:version:";
+    private static final long STUDENT_DASHBOARD_VERSION_TTL_DAYS = 365;
 
-    public CacheHelper(CacheManager cacheManager) {
+    private final CacheManager cacheManager;
+    private final RedisTemplate<String, String> redisTemplate;
+
+    public CacheHelper(CacheManager cacheManager, RedisTemplate<String, String> redisTemplate) {
         this.cacheManager = cacheManager;
+        this.redisTemplate = redisTemplate;
     }
 
     public void evict(String cacheName, String key) {
@@ -45,6 +59,72 @@ public class CacheHelper {
 
     public void clearAllKeys(String cacheName) {
         clear(cacheName);
+    }
+
+    /**
+     * 获取学生工作台缓存。缓存键包含学生、年级和全局时间节点的版本号，
+     * 数据变更后只需递增对应版本，旧键即不会再被读取。
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> getStudentDashboard(Long studentId, String grade,
+                                                     Supplier<Map<String, Object>> loader) {
+        String cacheKey = buildStudentDashboardCacheKey(studentId, grade);
+        Cache cache = cacheManager.getCache(STUDENT_DASHBOARD_CACHE);
+        if (cache == null) {
+            return loader.get();
+        }
+        Cache.ValueWrapper cached = cache.get(cacheKey);
+        if (cached != null && cached.get() instanceof Map<?, ?>) {
+            return (Map<String, Object>) cached.get();
+        }
+        Map<String, Object> dashboard = loader.get();
+        Cache.ValueWrapper previous = cache.putIfAbsent(cacheKey, dashboard);
+        if (previous != null && previous.get() instanceof Map<?, ?>) {
+            return (Map<String, Object>) previous.get();
+        }
+        return dashboard;
+    }
+
+    /**
+     * 仅使指定学生的工作台缓存失效；延迟到事务提交后，回滚时不会误删有效缓存。
+     */
+    public void bumpStudentDashboardVersionAfterCommit(Long studentId) {
+        if (studentId != null) {
+            afterCommit(() -> bumpStudentDashboardVersion("student:" + studentId));
+        }
+    }
+
+    /**
+     * 时间节点变更影响同一年级学生的工作台，不扫描或删除其他年级的缓存。
+     * grade 为空时表示公共节点，使用全局版本使全部学生的时间安排缓存失效。
+     */
+    public void bumpStudentDashboardGradeVersionAfterCommit(String grade) {
+        String scope = grade == null || grade.isBlank() ? "global" : "grade:" + grade;
+        afterCommit(() -> bumpStudentDashboardVersion(scope));
+    }
+
+    private String buildStudentDashboardCacheKey(Long studentId, String grade) {
+        String studentScope = "student:" + studentId;
+        String gradeScope = grade == null || grade.isBlank() ? "grade:unknown" : "grade:" + grade;
+        return studentScope + ":v:" + getStudentDashboardVersion(studentScope)
+                + ":" + gradeScope + ":v:" + getStudentDashboardVersion(gradeScope)
+                + ":global:v:" + getStudentDashboardVersion("global");
+    }
+
+    private long getStudentDashboardVersion(String scope) {
+        String value = redisTemplate.opsForValue().get(STUDENT_DASHBOARD_VERSION_PREFIX + scope);
+        if (value == null) return 0L;
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException ignored) {
+            return 0L;
+        }
+    }
+
+    private void bumpStudentDashboardVersion(String scope) {
+        String key = STUDENT_DASHBOARD_VERSION_PREFIX + scope;
+        redisTemplate.opsForValue().increment(key, 1L);
+        redisTemplate.expire(key, STUDENT_DASHBOARD_VERSION_TTL_DAYS, TimeUnit.DAYS);
     }
 
     /**
@@ -110,6 +190,35 @@ public class CacheHelper {
         } else {
             evict(cacheName, keys);
         }
+    }
+
+    /**
+     * 清理一次志愿/录取操作涉及的所有缓存。
+     * 该方法只在事务成功提交后执行，避免数据库回滚后缓存与数据库不一致。
+     */
+    public void evictStudentSelectionCachesAfterCommit(Long studentId,
+                                                         Collection<Long> teacherIds,
+                                                         boolean clearAssignmentStudentPage) {
+        Set<String> teacherKeys = teacherIds == null
+                ? Collections.emptySet()
+                : teacherIds.stream()
+                        .filter(Objects::nonNull)
+                        .map(String::valueOf)
+                        .collect(Collectors.toSet());
+
+        afterCommit(() -> {
+            evict("mySelections", String.valueOf(studentId));
+            evict("myPhase", "current_" + studentId);
+            evict("myPhase", "can_" + studentId);
+            bumpStudentDashboardVersion("student:" + studentId);
+            if (!teacherKeys.isEmpty()) {
+                evict("candidates", teacherKeys);
+            }
+            clear("availableTopics");
+            if (clearAssignmentStudentPage) {
+                clear("assignmentStudentPage");
+            }
+        });
     }
 
     /**

@@ -54,6 +54,7 @@ public class DoubleInnovationServiceImpl extends ServiceImpl<DoubleInnovationApp
         app.setAttachmentPath(dto.getAttachmentPath());
         app.setStatus(0); // 待审核
         applicationMapper.insert(app);
+        cacheHelper.bumpStudentDashboardVersionAfterCommit(student.getId());
 
         log.info("提交双创立项申请, studentId={}, appId={}", student.getId(), app.getId());
     }
@@ -83,6 +84,7 @@ public class DoubleInnovationServiceImpl extends ServiceImpl<DoubleInnovationApp
         // 只清该学生的 myPhase 缓存（事务提交后执行）
         cacheHelper.evictAfterCommit("myPhase", "current_" + app.getStudentId());
         cacheHelper.evictAfterCommit("myPhase", "can_" + app.getStudentId());
+        cacheHelper.bumpStudentDashboardVersionAfterCommit(app.getStudentId());
 
         log.info("审核双创立项, appId={}, status={}", id, status);
     }

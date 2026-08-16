@@ -5,6 +5,6 @@
         SELECT * FROM teacher_qualification WHERE teacher_id = #{teacherId} ORDER BY create_time DESC
     </select>
     <select id="selectByMajorId" resultType="com.graduation.entity.TeacherQualification">
-        SELECT * FROM teacher_qualification WHERE major_id = #{majorId} ORDER BY create_time DESC
+        SELECT * FROM teacher_qualification WHERE FIND_IN_SET(#{majorId}, major_ids) > 0 ORDER BY create_time DESC
     </select>
 </mapper>

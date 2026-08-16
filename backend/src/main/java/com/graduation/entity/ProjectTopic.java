@@ -5,7 +5,6 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
@@ -15,8 +14,8 @@ public class ProjectTopic {
     private Long id;
     private String topicCode;
     private String topicName;
-    private Long majorId;
-    private String majorName;
+    private Long primaryTargetMajorId;
+    private String primaryTargetMajorName;
     private String targetMajorIds;
     private String targetMajorNames;
     private String topicType;
@@ -25,7 +24,6 @@ public class ProjectTopic {
     private String abstractContent;
     private String techRoute;
     private String expectedResult;
-    private String difficultyLevel;
     private Long teacherId;
     private String teacherName;
     private Long deptId;

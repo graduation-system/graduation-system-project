@@ -95,9 +95,13 @@ const currentTitle = computed(() => route.meta.title || '首页')
 // 菜单定义 - 按角色动态显示
 const menuList = computed(() => {
   const type = userStore.userType
-  const menus = [
-    { path: '/dashboard', title: '工作台', icon: HomeFilled }
-  ]
+  const menus = []
+
+  if (type === 'STUDENT') {
+    menus.push({ path: '/student-dashboard', title: '工作台', icon: HomeFilled })
+  } else {
+    menus.push({ path: '/dashboard', title: '工作台', icon: HomeFilled })
+  }
 
   if (type === 'COLLEGE_ADMIN') {
     menus.push(

@@ -76,6 +76,7 @@
 </template>
 
 <script setup>
+import { formatTopicType } from '@/utils/topicType'
 import { ref, computed, onMounted } from 'vue'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
@@ -131,7 +132,7 @@ const pieChartOption = computed(() => ({
 const typePieChartOption = computed(() => ({
   tooltip: { trigger: 'item' },
   legend: { bottom: 0 },
-  series: [{ type: 'pie', radius: '60%', data: topicTypeData.value.map(i => ({ name: i.name, value: i.value })) }]
+  series: [{ type: 'pie', radius: '60%', data: topicTypeData.value.map(i => ({ name: formatTopicType(i.name), value: i.value })) }]
 }))
 
 const deptBarChartOption = computed(() => ({

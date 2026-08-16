@@ -13,8 +13,8 @@
       <el-form-item label="工号">
         <el-input :value="userStore.username" disabled />
       </el-form-item>
-      <el-form-item label="申报专业" prop="majorId">
-        <el-select v-model="formData.majorId" placeholder="请选择申报专业" style="width: 100%;" :disabled="!qualAllowed" @change="handleMajorChange">
+      <el-form-item label="申报专业" prop="majorIds">
+        <el-select v-model="formData.majorIds" multiple placeholder="请选择申报专业" style="width: 100%;" :disabled="!qualAllowed">
           <el-option v-for="item in majors" :key="item.id" :label="item.name" :value="item.id" />
         </el-select>
       </el-form-item>
@@ -77,10 +77,10 @@ const qualAllowed = ref(true)
 const qualTip = ref('')
 const currentAcademicYear = `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`
 
-const formData = reactive({ majorId: null, majorName: '', researchDirection: '', guidanceHistory: '', researchAchievements: '', attachmentPath: '' })
+const formData = reactive({ majorIds: [], researchDirection: '', guidanceHistory: '', researchAchievements: '', attachmentPath: '' })
 
 const rules = {
-  majorId: [{ required: true, message: '请选择申报专业', trigger: 'change' }],
+  majorIds: [{ required: true, type: 'array', min: 1, message: '请至少选择一个申报专业', trigger: 'change' }],
   researchDirection: [{ required: true, message: '请输入研究方向', trigger: 'blur' }]
 }
 
@@ -147,15 +147,11 @@ async function handleSubmit() {
   if (!valid) return
   submitting.value = true
   try {
-    await submitQualification(formData)
+    await submitQualification({ ...formData, majorIds: formData.majorIds.join(',') })
     ElMessage.success('申报提交成功')
   } catch (e) { /* silent */ } finally { submitting.value = false }
 }
 
 onMounted(() => { loadData(); checkTimeNode() })
 
-function handleMajorChange() {
-  const major = majors.value.find(m => m.id === formData.majorId)
-  formData.majorName = major ? major.name : ''
-}
 </script>

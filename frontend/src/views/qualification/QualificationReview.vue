@@ -15,7 +15,7 @@
     <el-table :data="tableData" stripe border v-loading="loading">
       <el-table-column prop="teacherName" label="教师姓名" width="100" />
       <el-table-column prop="teacherNo" label="工号" width="100" />
-      <el-table-column prop="majorName" label="申报专业" width="140" />
+      <el-table-column prop="majorNames" label="申报专业" width="140" />
       <el-table-column prop="researchDirection" label="研究方向" show-overflow-tooltip />
       <el-table-column prop="guidanceHistory" label="指导情况" show-overflow-tooltip />
       <el-table-column prop="researchAchievements" label="科研成果" show-overflow-tooltip />
@@ -84,8 +84,8 @@ const previewVisible = ref(false)
 const previewFilePath = ref('')
 const reviewForm = reactive({ id: null, status: 1, reason: '' })
 
-function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger' }[s] || 'info' }
-function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过' }[s] || '未知' }
+function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger', 3: 'info' }[s] || 'info' }
+function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过', 3: '已撤销' }[s] || '未知' }
 
 async function loadData() {
   loading.value = true

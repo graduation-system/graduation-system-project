@@ -8,11 +8,6 @@
     <el-alert v-if="advisorName" :title="'您的本科导师是 ' + advisorName + '，以下课题中标记 ⭐ 的是其出的题，供您优先参考'" type="success" :closable="false" style="margin-bottom:16px;" />
 
     <el-form :inline="true" :model="searchForm" class="search-form">
-      <el-form-item label="专业">
-        <el-select v-model="searchForm.majorId" placeholder="全部专业" clearable style="width: 150px;">
-          <el-option v-for="item in majors" :key="item.id" :label="item.name" :value="item.id" />
-        </el-select>
-      </el-form-item>
       <el-form-item label="类型">
         <el-select v-model="searchForm.type" placeholder="全部类型" clearable style="width: 120px;">
           <el-option label="工程设计" value="DESIGN" />
@@ -32,13 +27,10 @@
     <el-table :data="tableData" stripe border v-loading="loading">
       <el-table-column prop="topicCode" label="编号" width="130" />
       <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
-      <el-table-column prop="majorName" label="所属专业" width="140" />
-      <el-table-column prop="topicType" label="类型" width="100" />
-      <el-table-column prop="difficultyLevel" label="难度" width="70">
+      <el-table-column prop="primaryTargetMajorName" label="主要面向专业" width="150" />
+      <el-table-column label="类型" width="100">
         <template #default="{ row }">
-          <el-tag :type="row.difficultyLevel === 'A' ? 'danger' : row.difficultyLevel === 'B' ? 'warning' : 'info'" size="small">
-            {{ row.difficultyLevel }}
-          </el-tag>
+          {{ formatTopicType(row.topicType) }}
         </template>
       </el-table-column>
       <el-table-column prop="isEnterprise" label="校企" width="60">
@@ -90,16 +82,15 @@
 </template>
 
 <script setup>
+import { formatTopicType } from '@/utils/topicType'
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { getMajors } from '@/api/org'
 import { getAvailableTopics, submitSelection, getMyPhase } from '@/api/selection'
 
 const userStore = useUserStore()
 const loading = ref(false)
 const tableData = ref([])
-const majors = ref([])
 const selectVisible = ref(false)
 const submitting = ref(false)
 const selectedTopic = ref(null)
@@ -120,12 +111,12 @@ function isAlreadyVolunteer(topicId) {
   return volunteerList.value.some(v => v.id === topicId)
 }
 
-const searchForm = reactive({ majorId: null, type: '', keyword: '' })
+const searchForm = reactive({ type: '', keyword: '' })
 
 async function loadData() {
   loading.value = true
   try {
-    const params = { majorId: searchForm.majorId, type: searchForm.type, keyword: searchForm.keyword }
+    const params = { type: searchForm.type, keyword: searchForm.keyword }
     const topics = await getAvailableTopics(params)
     // 标记本科导师的课题，并排到最前面
     const advisorId = userStore.advisorId
@@ -143,9 +134,6 @@ async function loadData() {
   } catch (e) { /* silent */ } finally { loading.value = false }
 }
 
-async function loadMajors() {
-  try { majors.value = await getMajors() } catch (e) { /* silent */ }
-}
 
 async function checkSelectionAllowed() {
   try {
@@ -227,7 +215,7 @@ async function handleConfirm() {
   } catch (e) { /* silent */ } finally { submitting.value = false }
 }
 
-onMounted(() => { loadData(); loadMajors(); checkSelectionAllowed() })
+onMounted(() => { loadData(); checkSelectionAllowed() })
 </script>
 
 <style scoped lang="scss">

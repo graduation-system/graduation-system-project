@@ -4,6 +4,12 @@
     <select id="selectByStudentId" resultType="com.graduation.entity.StudentSelection">
         SELECT * FROM student_selection WHERE student_id = #{studentId} ORDER BY volunteer_order ASC, id DESC
     </select>
+    <select id="selectByStudentIdForUpdate" resultType="com.graduation.entity.StudentSelection">
+        SELECT * FROM student_selection
+        WHERE student_id = #{studentId}
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
     <select id="selectByTopicId" resultType="com.graduation.entity.StudentSelection">
         SELECT * FROM student_selection WHERE topic_id = #{topicId} AND status = 1 ORDER BY volunteer_order ASC
     </select>
@@ -56,5 +62,12 @@
         UPDATE student_selection
         SET status = 1, update_time = NOW()
         WHERE id = #{id} AND teacher_id = #{teacherId} AND status = 0
+    </update>
+    <update id="rejectOtherPendingByStudentId">
+        UPDATE student_selection
+        SET status = 2, update_time = NOW()
+        WHERE student_id = #{studentId}
+          AND id &lt;&gt; #{keepId}
+          AND status = 0
     </update>
 </mapper>

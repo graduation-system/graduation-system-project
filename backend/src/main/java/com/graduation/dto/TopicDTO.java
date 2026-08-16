@@ -6,8 +6,7 @@ import lombok.Data;
 public class TopicDTO {
     private Long id;
     private String topicName;
-    private Long majorId;
-    private String majorName;
+    private Long primaryTargetMajorId;
     private String targetMajorIds;
     private String topicType;
     private Integer isEnterprise;
@@ -15,5 +14,4 @@ public class TopicDTO {
     private String abstractContent;
     private String techRoute;
     private String expectedResult;
-    private String difficultyLevel;
 }

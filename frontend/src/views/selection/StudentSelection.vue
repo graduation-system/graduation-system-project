@@ -7,7 +7,7 @@
     <el-table :data="tableData" stripe border v-loading="loading">
       <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
       <el-table-column prop="teacherName" label="指导教师" width="100" />
-      <el-table-column prop="majorName" label="所属专业" width="140" />
+      <el-table-column prop="majorName" label="主要面向专业" width="140" />
       <el-table-column prop="selectionPhase" label="阶段" width="100">
         <template #default="{ row }">{{ phaseText(row.selectionPhase) }}</template>
       </el-table-column>

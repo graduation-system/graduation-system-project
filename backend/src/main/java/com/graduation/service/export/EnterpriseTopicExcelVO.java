@@ -32,6 +32,6 @@ public class EnterpriseTopicExcelVO {
     private String studentNo;
 
     @ColumnWidth(20)
-    @ExcelProperty("专业")
-    private String majorName;
+    @ExcelProperty("主要面向专业")
+    private String primaryTargetMajorName;
 }

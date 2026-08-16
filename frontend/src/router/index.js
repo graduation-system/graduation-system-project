@@ -6,9 +6,13 @@ const routes = [
   {
     path: '/',
     component: () => import('@/views/Layout.vue'),
-    redirect: '/dashboard',
+    redirect: () => {
+      const userStore = useUserStore()
+      return userStore.userType === 'STUDENT' ? '/student-dashboard' : '/dashboard'
+    },
     children: [
-      { path: 'dashboard', component: () => import('@/views/dashboard/Index.vue'), meta: { title: '工作台' } },
+      { path: 'dashboard', component: () => import('@/views/dashboard/Index.vue'), meta: { title: '工作台', roles: ['COLLEGE_ADMIN', 'DEPT_ADMIN', 'TEACHER'] } },
+      { path: 'student-dashboard', component: () => import('@/views/dashboard/StudentDashboard.vue'), meta: { title: '工作台', roles: ['STUDENT'] } },
       // 系统管理
       { path: 'system/user', component: () => import('@/views/system/UserManage.vue'), meta: { title: '用户管理', roles: ['COLLEGE_ADMIN'] } },
       { path: 'system/org', component: () => import('@/views/system/OrgManage.vue'), meta: { title: '组织架构', roles: ['COLLEGE_ADMIN'] } },
@@ -54,7 +58,7 @@ router.beforeEach((to, from, next) => {
   if (to.meta.roles && to.meta.roles.length > 0) {
     const userTypes = to.meta.roles
     if (!userTypes.includes(userStore.userType)) {
-      return next('/dashboard')
+      return next(userStore.userType === 'STUDENT' ? '/student-dashboard' : '/dashboard')
     }
   }
   next()
