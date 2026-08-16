@@ -15,7 +15,8 @@ public interface MentorAssignmentService extends IService<MentorAssignment> {
     /**
      * 手动分配导师
      */
-    void manualAssign(Long studentId, Long oldTopicId, Long topicId, Long teacherId, String phase);
+    void manualAssign(Long studentId, Long oldTopicId, Long topicId, Long teacherId, String phase,
+                      String adjustReason, Long operatorId, String operatorName);
 
     /**
      * 根据教师ID查询分配记录

@@ -55,7 +55,7 @@ const confirmed = computed(() => tableData.value.filter(r => r.status === 1).len
 const total = computed(() => tableData.value.length)
 
 function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger', 3: 'info' }[s] || 'info' }
-function statusText(s) { return { 0: '待确认', 1: '已录取', 2: '已拒绝' }[s] || '未知' }
+function statusText(s) { return { 0: '待确认', 1: '已录取', 2: '已拒绝', 3: '已调整' }[s] || '未知' }
 
 async function loadData() {
   loading.value = true

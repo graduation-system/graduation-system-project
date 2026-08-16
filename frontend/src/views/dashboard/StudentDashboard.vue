@@ -113,7 +113,7 @@ const progressOption = computed(() => ({
 const selectionOption = computed(() => ({
   tooltip: { trigger: 'item' },
   legend: { bottom: 4 },
-  series: [{ type: 'pie', radius: ['42%', '70%'], data: selectionStatus.value.map((item, index) => ({ ...item, itemStyle: { color: ['#e6a23c', '#67c23a', '#f56c6c'][index] } })) }]
+  series: [{ type: 'pie', radius: ['42%', '70%'], data: selectionStatus.value.map((item, index) => ({ ...item, itemStyle: { color: ['#e6a23c', '#67c23a', '#f56c6c', '#909399'][index] } })) }]
 }))
 
 function timelineType(status) { return { finished: 'success', current: 'primary', upcoming: 'info' }[status] || 'info' }

@@ -2,15 +2,18 @@ package com.graduation.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.graduation.entity.MentorAssignment;
+import com.graduation.entity.SysUser;
 import com.graduation.mapper.MentorAssignmentMapper;
 import com.graduation.result.PageResult;
 import com.graduation.result.R;
 import com.graduation.service.MentorAssignmentService;
 import com.graduation.service.StudentSelectionService;
+import com.graduation.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
@@ -22,11 +25,13 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AssignmentController {
 
+    private static final int MAX_STUDENTS_PER_TEACHER = 8;
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AssignmentController.class);
 
     private final MentorAssignmentService assignmentService;
     private final StudentSelectionService selectionService;
     private final MentorAssignmentMapper assignmentMapper;
+    private final SysUserService sysUserService;
 
     @GetMapping("/my")
     @PreAuthorize("hasAnyAuthority('STUDENT','TEACHER')")
@@ -45,6 +50,17 @@ public class AssignmentController {
     @PreAuthorize("hasAnyAuthority('STUDENT')")
     public R<List<MentorAssignment>> byStudent(@PathVariable Long studentId) {
         return R.ok(assignmentService.getByStudentId(studentId));
+    }
+
+    @GetMapping("/teacher-capacity")
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<Map<String, Integer>> teacherCapacity(@RequestParam Long teacherId) {
+        int assignedCount = assignmentMapper.countByTeacherId(teacherId);
+        Map<String, Integer> result = new LinkedHashMap<>();
+        result.put("assignedCount", assignedCount);
+        result.put("maximum", MAX_STUDENTS_PER_TEACHER);
+        result.put("remaining", Math.max(0, MAX_STUDENTS_PER_TEACHER - assignedCount));
+        return R.ok(result);
     }
 
     @GetMapping("/page")
@@ -136,8 +152,13 @@ public class AssignmentController {
                                  @RequestParam(required = false) Long oldTopicId,
                                  @RequestParam Long topicId,
                                  @RequestParam Long teacherId,
-                                 @RequestParam(defaultValue = "PHASE4") String phase) {
-        assignmentService.manualAssign(studentId, oldTopicId, topicId, teacherId, phase);
+                                 @RequestParam(defaultValue = "PHASE4") String phase,
+                                 @RequestParam String adjustReason,
+                                 Authentication auth) {
+        SysUser operator = sysUserService.getByUsername(auth.getName());
+        assignmentService.manualAssign(studentId, oldTopicId, topicId, teacherId, phase, adjustReason,
+                operator != null ? operator.getId() : 0L,
+                operator != null ? operator.getRealName() : auth.getName());
         return R.ok();
     }
 

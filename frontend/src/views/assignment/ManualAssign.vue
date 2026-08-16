@@ -98,10 +98,28 @@
             <el-option v-for="item in topics" :key="item.id" :label="topicLabel(item)" :value="item.id">
               <div class="topic-option">
                 <span>{{ item.topicCode || '未编号' }} · {{ item.topicName }}</span>
-                <small>{{ item.primaryTargetMajorName || '未设置专业' }} · 已选 {{ item.selectedCount || 0 }} 人</small>
+                <small>{{ item.primaryTargetMajorName || '未设置专业' }}</small>
               </div>
             </el-option>
           </el-select>
+        </el-form-item>
+        <el-form-item v-if="teacherCapacity" label="导师名额">
+          <el-alert
+            :title="`当前已分配 ${teacherCapacity.assignedCount} / ${teacherCapacity.maximum} 名学生，剩余 ${teacherCapacity.remaining} 个名额`"
+            :type="isCapacityExhausted ? 'warning' : 'success'"
+            :closable="false"
+            show-icon
+          />
+        </el-form-item>
+        <el-form-item label="调整原因" prop="adjustReason" required>
+          <el-input
+            v-model="assignForm.adjustReason"
+            type="textarea"
+            :rows="3"
+            maxlength="300"
+            show-word-limit
+            placeholder="请填写本次管理员手动分配或调整的原因"
+          />
         </el-form-item>
         <el-form-item label="阶段">
           <el-input value="第四阶段（手动分配）" disabled />
@@ -115,7 +133,7 @@
       </el-form>
       <template #footer>
         <el-button @click="assignVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleConfirm">确认分配</el-button>
+        <el-button type="primary" :loading="submitting" :disabled="isTeacherFull" @click="handleConfirm">确认分配</el-button>
       </template>
     </el-dialog>
   </el-card>
@@ -123,8 +141,8 @@
 
 <script setup>
 import { computed, ref, reactive, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { getAssignmentPage, manualAssign } from '@/api/assignment'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { getAssignmentPage, getTeacherCapacity, manualAssign } from '@/api/assignment'
 import { getApprovedTopicsByTeacher } from '@/api/topic'
 import { getUserList } from '@/api/user'
 
@@ -135,15 +153,19 @@ const teachers = ref([])
 const assignVisible = ref(false)
 const submitting = ref(false)
 const topicLoading = ref(false)
+const teacherCapacity = ref(null)
 
 const searchForm = reactive({ grade: '', phase: '', studentName: '', studentNo: '', status: null })
 
 const pagination = reactive({ current: 1, size: 10, total: 0 })
 
-const assignForm = reactive({ studentId: null, studentName: '', oldTopicId: null, topicId: null, teacherId: null, phase: 'PHASE4' })
+const assignForm = reactive({ studentId: null, studentName: '', oldTopicId: null, topicId: null, teacherId: null, originalTeacherId: null, adjustReason: '', phase: 'PHASE4' })
 
 const selectedTopic = computed(() => topics.value.find(item => item.id === assignForm.topicId) || null)
 const selectedTeacherName = computed(() => teachers.value.find(item => item.id === assignForm.teacherId)?.realName || '未选择导师')
+const isCapacityExhausted = computed(() => teacherCapacity.value && teacherCapacity.value.remaining <= 0)
+const isTeacherFull = computed(() => isCapacityExhausted.value
+  && assignForm.teacherId !== assignForm.originalTeacherId)
 
 function statusType(s) {
   if (s === null || s === undefined || s === '' || s === 'null') return 'info'
@@ -197,6 +219,18 @@ async function loadTopics(teacherId) {
   }
 }
 
+async function loadTeacherCapacity(teacherId) {
+  if (!teacherId) {
+    teacherCapacity.value = null
+    return
+  }
+  try {
+    teacherCapacity.value = await getTeacherCapacity(teacherId)
+  } catch (e) {
+    teacherCapacity.value = null
+  }
+}
+
 async function loadTeachers() {
   try { teachers.value = await getUserList({ roleType: 'TEACHER' }) } catch (e) { /* silent */ }
 }
@@ -206,10 +240,12 @@ async function handleAssign(row) {
   assignForm.studentName = row.studentName
   assignForm.oldTopicId = row.topicId || null
   assignForm.teacherId = row.teacherId || null
+  assignForm.originalTeacherId = row.teacherId || null
   assignForm.topicId = null
+  assignForm.adjustReason = ''
   assignForm.phase = 'PHASE4'
   assignVisible.value = true
-  await loadTopics(assignForm.teacherId)
+  await Promise.all([loadTopics(assignForm.teacherId), loadTeacherCapacity(assignForm.teacherId)])
   if (topics.value.some(item => item.id === row.topicId)) {
     assignForm.topicId = row.topicId
   }
@@ -218,6 +254,7 @@ async function handleAssign(row) {
 function onTeacherChange(teacherId) {
   assignForm.topicId = null
   loadTopics(teacherId)
+  loadTeacherCapacity(teacherId)
 }
 
 function topicLabel(topic) {
@@ -229,6 +266,19 @@ async function handleConfirm() {
     ElMessage.warning('请选择课题和导师')
     return
   }
+  if (!assignForm.adjustReason.trim()) {
+    ElMessage.warning('请填写调整原因')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认将“${assignForm.studentName}”分配至“${selectedTeacherName.value} / ${selectedTopic.value?.topicName}”吗？`,
+      '确认管理员调整',
+      { confirmButtonText: '确认调整', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
   submitting.value = true
   try {
     await manualAssign({
@@ -236,7 +286,8 @@ async function handleConfirm() {
       oldTopicId: assignForm.oldTopicId,
       topicId: assignForm.topicId,
       teacherId: assignForm.teacherId,
-      phase: assignForm.phase
+      phase: assignForm.phase,
+      adjustReason: assignForm.adjustReason.trim()
     })
     ElMessage.success('分配成功')
     assignVisible.value = false

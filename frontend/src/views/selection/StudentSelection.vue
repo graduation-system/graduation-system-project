@@ -37,7 +37,7 @@ const canSelect = ref(true)
 const selectionTip = ref('')
 const currentPhaseLabel = ref('')
 
-function statusText(s) { return { 0: '待确认', 1: '已录取', 2: '已拒绝' }[s] || '未知' }
+function statusText(s) { return { 0: '待确认', 1: '已录取', 2: '已拒绝', 3: '已调整' }[s] || '未知' }
 function phaseText(p) { return { PHASE1: '第一阶段', PHASE2: '第二阶段', PHASE3: '第三阶段', PHASE4: '第四阶段' }[p] || p }
 
 function formatTime(time) {

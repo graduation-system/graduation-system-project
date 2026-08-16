@@ -16,6 +16,10 @@ export function getAssignmentPage(params) {
   return request({ url: '/assignment/page', method: 'get', params })
 }
 
+export function getTeacherCapacity(teacherId) {
+  return request({ url: '/assignment/teacher-capacity', method: 'get', params: { teacherId } })
+}
+
 export function getStudentAssignmentPage(params) {
   return request({ url: '/assignment/student-page', method: 'get', params })
 }

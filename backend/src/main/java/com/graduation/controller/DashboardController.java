@@ -96,6 +96,7 @@ public class DashboardController {
         selectionStatus.add(chartItem("待确认", selections.stream().filter(item -> Objects.equals(item.getStatus(), 0)).count()));
         selectionStatus.add(chartItem("已录取", selections.stream().filter(item -> Objects.equals(item.getStatus(), 1)).count()));
         selectionStatus.add(chartItem("已拒绝", selections.stream().filter(item -> Objects.equals(item.getStatus(), 2)).count()));
+        selectionStatus.add(chartItem("已调整", selections.stream().filter(item -> Objects.equals(item.getStatus(), 3)).count()));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("overview", overview);

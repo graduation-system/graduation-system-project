@@ -34,6 +34,10 @@ import java.util.Set;
 public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMapper, MentorAssignment> implements MentorAssignmentService {
 
     private static final int MAX_STUDENTS_PER_TEACHER = 8;
+    private static final int SELECTION_PENDING = 0;
+    private static final int SELECTION_ACCEPTED = 1;
+    private static final int SELECTION_REJECTED = 2;
+    private static final int SELECTION_ADJUSTED = 3;
 
     public MentorAssignmentMapper getMapper() {
         return baseMapper;
@@ -124,7 +128,11 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void manualAssign(Long studentId, Long oldTopicId, Long topicId, Long teacherId, String phase) {
+    public void manualAssign(Long studentId, Long oldTopicId, Long topicId, Long teacherId, String phase,
+                             String adjustReason, Long operatorId, String operatorName) {
+        if (adjustReason == null || adjustReason.isBlank()) {
+            throw new RuntimeException("请填写调整原因");
+        }
         SysUser student = sysUserMapper.selectById(studentId);
         if (student == null) {
             throw new RuntimeException("学生用户不存在");
@@ -172,33 +180,47 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
             throw new RuntimeException("该教师已达到最大指导学生数量上限(" + MAX_STUDENTS_PER_TEACHER + "人)");
         }
 
-        // 如果手动分配对应了学生的某个志愿，确保该志愿成为唯一已录取记录。
+        // 优先复用学生历史中的同一课题志愿；不存在时才新增管理员手动录取记录。
         StudentSelection matchedSelection = lockedSelections.stream()
                 .filter(item -> Objects.equals(item.getTopicId(), topicId)
                         && Objects.equals(item.getTeacherId(), teacherId))
-                .findFirst()
+                .max(Comparator.comparing(StudentSelection::getId))
                 .orElse(null);
-        boolean hasAcceptedSelection = lockedSelections.stream()
-                .anyMatch(item -> Objects.equals(item.getStatus(), 1));
-        if (hasAcceptedSelection && matchedSelection == null) {
-            throw new RuntimeException("该学生已有其他已录取志愿，手动分配时请先选择当前录取课题");
+        if (matchedSelection == null) {
+            matchedSelection = new StudentSelection();
+            matchedSelection.setStudentId(student.getId());
+            matchedSelection.setStudentName(student.getRealName());
+            matchedSelection.setStudentNo(student.getUsername());
+            matchedSelection.setGrade(student.getGrade());
+            matchedSelection.setMajorId(topic.getPrimaryTargetMajorId());
+            matchedSelection.setMajorName(topic.getPrimaryTargetMajorName());
+            matchedSelection.setTopicId(topic.getId());
+            matchedSelection.setTopicName(topic.getTopicName());
+            matchedSelection.setTeacherId(topic.getTeacherId());
+            matchedSelection.setTeacherName(topic.getTeacherName());
+            matchedSelection.setVolunteerOrder(0);
+            matchedSelection.setSelectionPhase(phase != null ? phase : "PHASE4");
+            matchedSelection.setStatus(SELECTION_ACCEPTED);
+            matchedSelection.setCreateTime(LocalDateTime.now());
+            matchedSelection.setUpdateTime(LocalDateTime.now());
+            studentSelectionMapper.insert(matchedSelection);
+        } else if (!Objects.equals(matchedSelection.getStatus(), SELECTION_ACCEPTED)) {
+            matchedSelection.setStatus(SELECTION_ACCEPTED);
+            studentSelectionMapper.updateById(matchedSelection);
         }
 
-        if (matchedSelection != null) {
-            for (StudentSelection item : lockedSelections) {
-                if (Objects.equals(item.getId(), matchedSelection.getId())) {
-                    if (!Objects.equals(item.getStatus(), 1)) {
-                        item.setStatus(1);
-                        studentSelectionMapper.updateById(item);
-                    }
-                } else if (Objects.equals(item.getStatus(), 0) || Objects.equals(item.getStatus(), 1)) {
-                    item.setStatus(2);
-                    studentSelectionMapper.updateById(item);
-                }
+        // 原已录取记录标记为“已调整”；其他待确认志愿统一关闭，确保最终只有一条已录取记录。
+        for (StudentSelection item : lockedSelections) {
+            if (Objects.equals(item.getId(), matchedSelection.getId())) {
+                continue;
             }
-        } else {
-            // 第四阶段可以分配未提交该课题的学生，但其他待确认志愿不能继续保留。
-            studentSelectionMapper.rejectOtherPendingByStudentId(studentId, -1L);
+            if (Objects.equals(item.getStatus(), SELECTION_ACCEPTED)) {
+                item.setStatus(SELECTION_ADJUSTED);
+                studentSelectionMapper.updateById(item);
+            } else if (Objects.equals(item.getStatus(), SELECTION_PENDING)) {
+                item.setStatus(SELECTION_REJECTED);
+                studentSelectionMapper.updateById(item);
+            }
         }
 
         if (assignment == null) {
@@ -241,11 +263,19 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         }
         cacheHelper.evictStudentSelectionCachesAfterCommit(studentId, affectedTeacherIds, true);
 
-        log.info("手动分配导师, studentId={}, teacherId={}, topicId={}, singleAssignment=true",
-                studentId, teacherId, topicId);
-        saveOperationLog(studentId, student.getRealName(), "手动分配",
-                "手动分配导师: 学生->教师: " + topic.getTeacherName(),
+        String originalAssignment = existingAssignments.isEmpty()
+                ? "无最终分配"
+                : describeAssignment(existingAssignments.get(0));
+        String newAssignment = topic.getTeacherName() + " / " + topic.getTopicName();
+        log.info("管理员调整分配, studentId={}, operatorId={}, teacherId={}, topicId={}, singleAssignment=true",
+                studentId, operatorId, teacherId, topicId);
+        saveOperationLog(operatorId, operatorName, "管理员调整分配",
+                "原分配: " + originalAssignment + "；新分配: " + newAssignment + "；调整原因: " + adjustReason.trim(),
                 "MENTOR_ASSIGNMENT", assignment.getId());
+    }
+
+    private String describeAssignment(MentorAssignment assignment) {
+        return assignment.getTeacherName() + " / " + assignment.getTopicName();
     }
 
     private Set<Long> collectTeacherIds(List<StudentSelection> selections) {
