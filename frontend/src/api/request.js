@@ -34,7 +34,8 @@ request.interceptors.response.use(
       localStorage.removeItem('userInfo')
       router.push('/login')
       ElMessage.error(error.response?.data?.msg || '登录已过期，请重新登录')
-    } else {
+    } else if (!error.config?.skipErrorMessage) {
+      // 下载等调用方需要自行根据 Blob 错误内容给出业务提示时，避免重复弹出 Axios 的英文错误。
       ElMessage.error(error.response?.data?.msg || error.message || '网络错误')
     }
     return Promise.reject(error)

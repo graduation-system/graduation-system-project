@@ -93,7 +93,7 @@ async function handleDownload(row) {
   const filePath = normalizeFilePath(row.attachmentPath)
   if (!filePath) return ElMessage.warning('该申请没有附件')
   try {
-    const blob = await request({ url: filePath, method: 'get', responseType: 'blob' })
+    const blob = await request({ url: filePath, method: 'get', responseType: 'blob', skipErrorMessage: true })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
