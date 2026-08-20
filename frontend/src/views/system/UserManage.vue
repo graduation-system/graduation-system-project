@@ -11,14 +11,25 @@
     </template>
 
     <!-- 搜索栏 -->
-    <el-form :inline="true" :model="searchForm" class="search-form">
-      <el-form-item label="关键词">
-        <el-input v-model="searchForm.keyword" placeholder="用户名/姓名" clearable />
+    <el-form :inline="true" :model="searchForm" class="search-form" @submit.prevent>
+      <el-form-item label="关键词"><el-input v-model="searchForm.keyword" placeholder="学号/用户名/姓名" clearable /></el-form-item>
+      <el-form-item label="年级"><el-input v-model="searchForm.grade" placeholder="如 2022" clearable /></el-form-item>
+      <el-form-item label="班级"><el-input v-model="searchForm.className" placeholder="班级" clearable /></el-form-item>
+      <el-form-item label="角色">
+        <el-select v-model="searchForm.roleCode" placeholder="全部" clearable style="width: 130px">
+          <el-option v-for="(label, role) in roleMap" :key="role" :label="label" :value="role" />
+        </el-select>
       </el-form-item>
-      <el-form-item>
-        <el-button type="primary" @click="loadData">查询</el-button>
-        <el-button @click="resetSearch">重置</el-button>
+      <el-form-item label="状态">
+        <el-select v-model="searchForm.status" placeholder="全部" clearable style="width: 110px">
+          <el-option label="正常" :value="1" /><el-option label="禁用" :value="0" />
+        </el-select>
       </el-form-item>
+      <el-form-item label="排序">
+        <el-select v-model="searchForm.sortField" style="width: 120px"><el-option label="创建时间" value="id" /><el-option label="学号/用户名" value="username" /><el-option label="姓名" value="realName" /><el-option label="年级" value="grade" /><el-option label="班级" value="className" /><el-option label="状态" value="status" /></el-select>
+        <el-select v-model="searchForm.sortOrder" style="width: 100px; margin-left: 8px"><el-option label="降序" value="descending" /><el-option label="升序" value="ascending" /></el-select>
+      </el-form-item>
+      <el-form-item><el-button type="primary" @click="handleSearch">查询</el-button><el-button @click="resetSearch">重置</el-button></el-form-item>
     </el-form>
 
     <!-- 表格 -->
@@ -95,10 +106,10 @@
         </el-form-item>
         <el-form-item label="角色" prop="roleCodes">
           <el-checkbox-group v-model="formData.roleCodes">
-            <el-checkbox label="STUDENT" value="STUDENT" />
-            <el-checkbox label="TEACHER" value="TEACHER" />
-            <el-checkbox label="DEPT_ADMIN" value="DEPT_ADMIN" />
-            <el-checkbox label="COLLEGE_ADMIN" value="COLLEGE_ADMIN" />
+            <el-checkbox label="学生" value="STUDENT" />
+            <el-checkbox label="教师" value="TEACHER" />
+            <el-checkbox label="系管理员" value="DEPT_ADMIN" />
+            <el-checkbox label="学院管理员" value="COLLEGE_ADMIN" />
           </el-checkbox-group>
         </el-form-item>
         <el-form-item label="性别">
@@ -264,7 +275,7 @@ const allOrgs = ref([])
 const orgTreeData = ref([])
 const classNameOptions = ref([])
 
-const searchForm = reactive({ keyword: '' })
+const searchForm = reactive({ keyword: '', className: '', grade: '', roleCode: '', status: null, sortField: 'id', sortOrder: 'descending' })
 const pagination = reactive({ current: 1, size: 10, total: 0 })
 
 const formData = reactive({ id: null, username: '', password: '', realName: '', roleCodes: [], gender: '男', phone: '', email: '', grade: '', className: '', advisorId: null, orgId: null })
@@ -444,7 +455,7 @@ async function loadData() {
   loading.value = true
   try {
     await Promise.all([loadTeachers(), loadOrgs()])
-    const res = await getUserPage({ ...searchForm, ...pagination })
+    const res = await getUserPage({ ...searchForm, current: pagination.current, size: pagination.size })
     tableData.value = (res.records || []).map(u => {
       const row = { ...u }
       // 加载导师姓名
@@ -462,8 +473,13 @@ async function loadData() {
   } catch (e) { /* silent */ } finally { loading.value = false }
 }
 
+function handleSearch() {
+  pagination.current = 1
+  loadData()
+}
+
 function resetSearch() {
-  searchForm.keyword = ''
+  Object.assign(searchForm, { keyword: '', className: '', grade: '', roleCode: '', status: null, sortField: 'id', sortOrder: 'descending' })
   pagination.current = 1
   loadData()
 }

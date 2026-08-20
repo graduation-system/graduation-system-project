@@ -8,8 +8,8 @@ export function getMyDoubleInnovation() {
   return request({ url: '/double-innovation/my', method: 'get' })
 }
 
-export function getPendingDoubleInnovations() {
-  return request({ url: '/double-innovation/pending', method: 'get' })
+export function getDoubleInnovationPage(params) {
+  return request({ url: '/double-innovation/page', method: 'get', params })
 }
 
 export function reviewDoubleInnovation(id, status, reason) {

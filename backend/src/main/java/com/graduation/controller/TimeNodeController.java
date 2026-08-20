@@ -11,6 +11,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,12 +30,18 @@ public class TimeNodeController {
     @GetMapping("/page")
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<com.graduation.result.PageResult<com.graduation.entity.TimeNode>> page(@RequestParam(defaultValue = "1") long current,
-                                                                                    @RequestParam(defaultValue = "10") long size) {
+                                                                                    @RequestParam(defaultValue = "10") long size,
+                                                                                    @RequestParam(required = false) String targetGrade,
+                                                                                    @RequestParam(required = false) Integer status) {
+        current = Math.max(current, 1);
+        size = Math.min(Math.max(size, 1), 100);
         com.baomidou.mybatisplus.extension.plugins.pagination.Page<com.graduation.entity.TimeNode> page = new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(current, size);
         com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.graduation.entity.TimeNode> wrapper = new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
-        wrapper.orderByDesc(com.graduation.entity.TimeNode::getId);
+        wrapper.eq(targetGrade != null && !targetGrade.isBlank(), com.graduation.entity.TimeNode::getTargetGrade, targetGrade)
+                .eq(status != null, com.graduation.entity.TimeNode::getStatus, status)
+                .orderByAsc(com.graduation.entity.TimeNode::getStartTime).orderByAsc(com.graduation.entity.TimeNode::getId);
         com.baomidou.mybatisplus.extension.plugins.pagination.Page<com.graduation.entity.TimeNode> result = timeNodeService.page(page, wrapper);
-        return R.ok(new com.graduation.result.PageResult<>(result.getTotal(), result.getRecords(), current, size));
+        return R.ok(new com.graduation.result.PageResult<>(result.getTotal(), result.getRecords(), result.getCurrent(), result.getSize()));
     }
 
     @GetMapping("/list")
@@ -58,7 +67,13 @@ public class TimeNodeController {
         if (timeNodeService.getByCode(node.getNodeCode()) != null) {
             return R.fail("节点编号已存在");
         }
-        node.setStatus(1);
+        try {
+            validateSchedule(node, null);
+        } catch (IllegalArgumentException e) {
+            return R.fail(e.getMessage());
+        }
+        // 新增节点默认关闭，管理员确认时间安排无误后再手动开启。
+        node.setStatus(0);
         timeNodeService.saveWithExclusivePhase(node);
         return R.ok();
     }
@@ -66,8 +81,62 @@ public class TimeNodeController {
     @PutMapping
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> update(@RequestBody com.graduation.entity.TimeNode node) {
+        TimeNode existing = timeNodeService.getById(node.getId());
+        if (existing == null) return R.fail("时间节点不存在");
+        // 仅切换状态的请求不包含时间字段，直接更新即可；编辑完整时间时校验阶段先后关系。
+        if (node.getStartTime() != null || node.getEndTime() != null || node.getTargetGrade() != null) {
+            TimeNode merged = mergeNode(existing, node);
+            try {
+                validateSchedule(merged, merged.getId());
+            } catch (IllegalArgumentException e) {
+                return R.fail(e.getMessage());
+            }
+        }
         timeNodeService.update(node);
         return R.ok();
+    }
+
+
+    private TimeNode mergeNode(TimeNode existing, TimeNode request) {
+        TimeNode merged = new TimeNode();
+        merged.setId(existing.getId());
+        merged.setNodeCode(existing.getNodeCode());
+        merged.setNodeName(existing.getNodeName());
+        merged.setStartTime(request.getStartTime() != null ? request.getStartTime() : existing.getStartTime());
+        merged.setEndTime(request.getEndTime() != null ? request.getEndTime() : existing.getEndTime());
+        merged.setTargetGrade(request.getTargetGrade() != null ? request.getTargetGrade() : existing.getTargetGrade());
+        return merged;
+    }
+
+    /** 校验单个时间范围及同一年级第一至四阶段的连续先后关系。 */
+    private void validateSchedule(TimeNode candidate, Long excludeId) {
+        if (candidate.getStartTime() != null && candidate.getEndTime() != null
+                && candidate.getEndTime().isBefore(candidate.getStartTime())) {
+            throw new IllegalArgumentException("结束时间不能早于开始时间");
+        }
+        if (candidate.getNodeCode() == null || !candidate.getNodeCode().matches("^SELECTION_P[1-4].*")) return;
+
+        List<TimeNode> phases = new ArrayList<>(timeNodeService.list());
+        phases.removeIf(node -> excludeId != null && excludeId.equals(node.getId()));
+        phases.removeIf(node -> node.getNodeCode() == null || !node.getNodeCode().matches("^SELECTION_P[1-4].*")
+                || !java.util.Objects.equals(node.getTargetGrade(), candidate.getTargetGrade()));
+        phases.add(candidate);
+        phases.sort(Comparator.comparingInt(node -> Integer.parseInt(node.getNodeCode().replaceFirst("^SELECTION_P([1-4]).*", "$1"))));
+
+        for (int index = 1; index < phases.size(); index++) {
+            TimeNode previous = phases.get(index - 1);
+            TimeNode current = phases.get(index);
+            int previousPhase = phaseNumber(previous.getNodeCode());
+            int currentPhase = phaseNumber(current.getNodeCode());
+            if (currentPhase == previousPhase + 1 && previous.getEndTime() != null && current.getStartTime() != null
+                    && current.getStartTime().isBefore(previous.getEndTime())) {
+                throw new IllegalArgumentException("第" + currentPhase + "阶段开始时间不能早于第" + previousPhase + "阶段结束时间");
+            }
+        }
+    }
+
+    private int phaseNumber(String nodeCode) {
+        return Integer.parseInt(nodeCode.replaceFirst("^SELECTION_P([1-4]).*", "$1"));
     }
 
     private void normalizeNewNode(com.graduation.entity.TimeNode node) {

@@ -73,7 +73,7 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void review(Long id, Integer status, String reason, Long reviewerId) {
+    public void review(Long id, Integer status, String reason, String rejectAttachmentPath, Long reviewerId) {
         TeacherQualification qualification = getById(id);
         if (qualification == null) {
             throw new RuntimeException("资格记录不存在");
@@ -84,6 +84,7 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
 
         qualification.setStatus(status);
         qualification.setRejectReason(reason);
+        qualification.setRejectAttachmentPath(status == 2 ? rejectAttachmentPath : null);
         qualification.setReviewerId(reviewerId);
         qualification.setReviewTime(LocalDateTime.now());
         updateById(qualification);
@@ -105,8 +106,8 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
         if (!teacherId.equals(qualification.getTeacherId())) {
             throw new RuntimeException("无权撤销该资格申报");
         }
-        if (qualification.getStatus() != 0 && qualification.getStatus() != 2) {
-            throw new RuntimeException("仅待审核或不通过状态的资格申报可以撤销");
+        if (qualification.getStatus() != 0) {
+            throw new RuntimeException("仅待审核状态的资格申报可以撤销");
         }
 
         qualification.setStatus(3);

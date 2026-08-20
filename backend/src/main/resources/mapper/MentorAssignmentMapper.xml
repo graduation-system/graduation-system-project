@@ -62,7 +62,18 @@
             AND (#{phase} IS NULL OR a.assignment_phase = #{phase})
             AND (#{studentName} IS NULL OR s.real_name LIKE CONCAT('%', #{studentName}, '%'))
             AND (#{studentNo} IS NULL OR s.username LIKE CONCAT('%', #{studentNo}, '%'))
+            AND (#{teacherName} IS NULL OR a.teacher_name LIKE CONCAT('%', #{teacherName}, '%'))
+            AND (#{startTime} IS NULL OR a.create_time &gt;= #{startTime})
+            AND (#{endTime} IS NULL OR a.create_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY))
             AND (#{status} IS NULL OR (a.status = #{status} OR (#{status} = 0 AND a.status IS NULL)))
-        ORDER BY a.id DESC, s.id DESC
+        ORDER BY
+        <choose>
+            <when test="sortField == 'teacherName'">a.teacher_name</when>
+            <when test="sortField == 'studentName'">s.real_name</when>
+            <when test="sortField == 'topicName'">a.topic_name</when>
+            <when test="sortField == 'createTime'">a.create_time</when>
+            <otherwise>a.id</otherwise>
+        </choose>
+        <choose><when test="sortOrder == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>, a.id DESC, s.id DESC
     </select>
 </mapper>

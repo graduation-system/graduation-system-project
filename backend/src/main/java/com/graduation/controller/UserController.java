@@ -36,13 +36,36 @@ public class UserController {
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<PageResult<SysUser>> page(@RequestParam(defaultValue = "1") long current,
                                         @RequestParam(defaultValue = "10") long size,
-                                        @RequestParam(required = false) String keyword) {
+                                        @RequestParam(required = false) String keyword,
+                                        @RequestParam(required = false) String className,
+                                        @RequestParam(required = false) String grade,
+                                        @RequestParam(required = false) String roleCode,
+                                        @RequestParam(required = false) Integer status,
+                                        @RequestParam(required = false) Long orgId,
+                                        @RequestParam(defaultValue = "id") String sortField,
+                                        @RequestParam(defaultValue = "descending") String sortOrder) {
+        current = Math.max(current, 1);
+        size = Math.min(Math.max(size, 1), 100);
         Page<SysUser> page = new Page<>(current, size);
         LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
-        if (keyword != null && !keyword.isEmpty()) {
-            wrapper.and(w -> w.like(SysUser::getUsername, keyword).or().like(SysUser::getRealName, keyword));
+        if (keyword != null && !keyword.isBlank()) {
+            String value = keyword.trim();
+            wrapper.and(w -> w.like(SysUser::getUsername, value).or().like(SysUser::getRealName, value));
         }
-        wrapper.orderByDesc(SysUser::getId);
+        wrapper.like(className != null && !className.isBlank(), SysUser::getClassName, className == null ? null : className.trim())
+                .eq(grade != null && !grade.isBlank(), SysUser::getGrade, grade == null ? null : grade.trim())
+                .like(roleCode != null && !roleCode.isBlank(), SysUser::getRoleCodes, roleCode)
+                .eq(status != null, SysUser::getStatus, status)
+                .eq(orgId != null, SysUser::getOrgId, orgId);
+        boolean asc = "ascending".equalsIgnoreCase(sortOrder) || "asc".equalsIgnoreCase(sortOrder);
+        switch (sortField) {
+            case "username" -> wrapper.orderBy(true, asc, SysUser::getUsername);
+            case "realName" -> wrapper.orderBy(true, asc, SysUser::getRealName);
+            case "grade" -> wrapper.orderBy(true, asc, SysUser::getGrade);
+            case "className" -> wrapper.orderBy(true, asc, SysUser::getClassName);
+            case "status" -> wrapper.orderBy(true, asc, SysUser::getStatus);
+            default -> wrapper.orderBy(true, asc, SysUser::getId);
+        }
         Page<SysUser> result = userService.page(page, wrapper);
         return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
     }

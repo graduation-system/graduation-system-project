@@ -57,7 +57,7 @@ const fileName = computed(() => {
 const downloadPath = computed(() => {
   const path = props.filePath || ''
   // 去除可能的域名前缀，只保留 /api/qualification/download/xxx 或 xxx
-  return path
+  return path.replace(/^\/api(?=\/)/, '')
 })
 
 const extension = computed(() => {
@@ -121,12 +121,8 @@ onBeforeUnmount(revokeBlobUrls)
 async function loadTextContent() {
   if (!isText.value || !downloadPath.value) return
   try {
-    const response = await fetch(downloadPath.value, {
-      headers: {
-        Authorization: `Bearer ${localStorage.getItem('token')}`
-      }
-    })
-    textContent.value = await response.text()
+    const blob = await request({ url: downloadPath.value, method: 'get', responseType: 'blob' })
+    textContent.value = await blob.text()
   } catch (e) {
     textContent.value = '无法加载文件内容，请下载查看'
   }
@@ -138,14 +134,17 @@ watch(() => props.modelValue, async (val) => {
   }
 })
 
-function handleDownload() {
+async function handleDownload() {
   if (!downloadPath.value) return
+  const blob = await request({ url: downloadPath.value, method: 'get', responseType: 'blob' })
+  const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
-  a.href = downloadPath.value
+  a.href = url
   a.download = fileName.value
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
+  URL.revokeObjectURL(url)
 }
 </script>
 

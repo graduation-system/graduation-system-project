@@ -1,5 +1,6 @@
 package com.graduation.controller;
 
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.graduation.dto.DoubleInnovationApplyDTO;
 import com.graduation.entity.DoubleInnovationApplication;
 import com.graduation.entity.SysUser;
@@ -11,7 +12,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 
 @RestController
 @RequestMapping("/double-innovation")
@@ -36,13 +36,16 @@ public class DoubleInnovationController {
     @PreAuthorize("hasAnyAuthority('STUDENT')")
     public R<DoubleInnovationApplication> myApplication(Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
-        return R.ok(doubleInnovationService.getPendingByStudentId(user.getId()));
+        return R.ok(doubleInnovationService.getLatestByStudentId(user.getId()));
     }
 
-    @GetMapping("/pending")
+    @GetMapping("/page")
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
-    public R<List<DoubleInnovationApplication>> pendingList() {
-        return R.ok(doubleInnovationService.listByStatus(0));
+    public R<IPage<DoubleInnovationApplication>> pageList(
+            @RequestParam(defaultValue = "1") long current,
+            @RequestParam(defaultValue = "10") long size,
+            @RequestParam(required = false) Integer status) {
+        return R.ok(doubleInnovationService.pageApplications(current, size, status));
     }
 
     @PostMapping("/review/{id}/{status}")

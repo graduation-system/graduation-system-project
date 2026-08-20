@@ -1,5 +1,9 @@
 import request from './request'
 
+export function getOrgPage(params) {
+  return request({ url: '/org/page', method: 'get', params })
+}
+
 export function getOrgTree() {
   return request({ url: '/org/tree', method: 'get' })
 }

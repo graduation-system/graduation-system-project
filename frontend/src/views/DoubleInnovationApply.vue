@@ -103,10 +103,10 @@ async function checkStatus() {
   try {
     const res = await getMyDoubleInnovation()
     if (res) {
-      hasApplied.value = true
+      hasApplied.value = res.status === 0 || res.status === 1
       if (res.status === 0) appliedMsg.value = '您的双创立项申请正在审核中'
       else if (res.status === 1) appliedMsg.value = '您的双创立项申请已通过'
-      else if (res.status === 2) appliedMsg.value = '您的双创立项申请未通过: ' + (res.rejectReason || '原因不详')
+      else if (res.status === 2) appliedMsg.value = '您的双创立项申请未通过，您可以修改材料后重新提交。'
       appliedType.value = res.status === 1 ? 'success' : res.status === 2 ? 'error' : 'warning'
     }
   } catch (e) { /* silent */ }

@@ -20,6 +20,12 @@
           <el-option label="2022" value="2022" />
         </el-select>
       </el-form-item>
+      <el-form-item label="导师">
+        <el-input v-model="searchForm.teacherName" placeholder="请输入导师姓名" clearable style="width: 150px;" @keyup.enter="handleSearch" />
+      </el-form-item>
+      <el-form-item label="分配时间">
+        <el-date-picker v-model="searchForm.dateRange" type="daterange" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" style="width: 250px;" />
+      </el-form-item>
       <el-form-item label="状态">
         <el-select v-model="searchForm.status" placeholder="全部状态" clearable style="width: 120px;">
           <el-option label="未分配" :value="0" />
@@ -28,17 +34,17 @@
         </el-select>
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" @click="loadData">查询</el-button>
+        <el-button type="primary" @click="handleSearch">查询</el-button>
       </el-form-item>
     </el-form>
 
-    <el-table :data="tableData" stripe border v-loading="loading">
+    <el-table :data="tableData" stripe border v-loading="loading" @sort-change="handleSort">
       <el-table-column prop="studentNo" label="学号" width="120" />
-      <el-table-column prop="studentName" label="学生" width="100" />
+      <el-table-column prop="studentName" label="学生" width="100" sortable="custom" />
       <el-table-column prop="grade" label="年级" width="80" />
       <el-table-column prop="className" label="班级" width="90" />
-      <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
-      <el-table-column prop="teacherName" label="导师" width="100" />
+      <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip sortable="custom" />
+      <el-table-column prop="teacherName" label="导师" width="100" sortable="custom" />
       <el-table-column prop="assignmentPhase" label="提交阶段" width="100" />
       <el-table-column prop="assignMethod" label="方式" width="90">
         <template #default="{ row }">
@@ -50,7 +56,7 @@
           <el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="createTime" label="创建时间" width="170">
+      <el-table-column prop="createTime" label="分配时间" width="170" sortable="custom">
         <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
       </el-table-column>
     </el-table>
@@ -77,9 +83,9 @@ import { getAssignmentPage, publicize } from '@/api/assignment'
 const loading = ref(false)
 const tableData = ref([])
 
-const searchForm = reactive({ grade: '', studentName: '', studentNo: '', status: null })
+const searchForm = reactive({ grade: '', studentName: '', studentNo: '', teacherName: '', dateRange: [], status: null })
 
-const pagination = reactive({ current: 1, size: 10, total: 0 })
+const pagination = reactive({ current: 1, size: 10, total: 0, sortField: 'createTime', sortOrder: 'desc' })
 
 function statusType(s) {
   if (s === null || s === undefined || s === '' || s === 'null') return 'info'
@@ -108,11 +114,19 @@ async function loadData() {
     if (searchForm.studentName) params.studentName = searchForm.studentName
     if (searchForm.studentNo) params.studentNo = searchForm.studentNo
     if (searchForm.status !== null) params.status = searchForm.status
+    if (searchForm.teacherName) params.teacherName = searchForm.teacherName
+    if (searchForm.dateRange?.length === 2) { params.startTime = searchForm.dateRange[0]; params.endTime = searchForm.dateRange[1] }
+    params.sortField = pagination.sortField
+    params.sortOrder = pagination.sortOrder
     const res = await getAssignmentPage(params)
     tableData.value = res.records || []
     pagination.total = res.total || 0
   } catch (e) { /* silent */ } finally { loading.value = false }
 }
+
+function handleSearch() { pagination.current = 1; loadData() }
+
+function handleSort({ prop, order }) { pagination.sortField = prop || 'createTime'; pagination.sortOrder = order === 'ascending' ? 'asc' : 'desc'; handleSearch() }
 
 function onSizeChange() {
   pagination.current = 1

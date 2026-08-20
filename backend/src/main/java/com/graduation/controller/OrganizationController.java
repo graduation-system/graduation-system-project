@@ -22,6 +22,22 @@ public class OrganizationController {
 
     private final OrganizationService organizationService;
 
+    @GetMapping("/page")
+    @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
+    public R<PageResult<Organization>> page(@RequestParam(defaultValue = "1") long current,
+                                             @RequestParam(defaultValue = "10") long size,
+                                             @RequestParam(required = false) String keyword,
+                                             @RequestParam(required = false) String orgType) {
+        current = Math.max(current, 1);
+        size = Math.min(Math.max(size, 1), 100);
+        LambdaQueryWrapper<Organization> wrapper = new LambdaQueryWrapper<>();
+        wrapper.like(keyword != null && !keyword.isBlank(), Organization::getName, keyword == null ? null : keyword.trim())
+                .eq(orgType != null && !orgType.isBlank(), Organization::getOrgType, orgType)
+                .orderByAsc(Organization::getSortOrder).orderByAsc(Organization::getId);
+        Page<Organization> result = organizationService.page(new Page<>(current, size), wrapper);
+        return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), result.getCurrent(), result.getSize()));
+    }
+
     @GetMapping("/tree")
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<List<Organization>> getTree() {

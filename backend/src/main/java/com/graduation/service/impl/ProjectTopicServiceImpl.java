@@ -100,7 +100,7 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void reviewTopic(Long id, Integer status, String reason, Long reviewerId) {
+    public void reviewTopic(Long id, Integer status, String reason, String rejectAttachmentPath, Long reviewerId) {
         ProjectTopic topic = getById(id);
         if (topic == null) {
             throw new RuntimeException("课题不存在");
@@ -111,6 +111,7 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
 
         topic.setStatus(status);
         topic.setRejectReason(reason);
+        topic.setRejectAttachmentPath(status == 2 ? rejectAttachmentPath : null);
         topic.setReviewerId(reviewerId);
         topic.setReviewTime(LocalDateTime.now());
         updateById(topic);

@@ -33,7 +33,7 @@ request.interceptors.response.use(
       localStorage.removeItem('token')
       localStorage.removeItem('userInfo')
       router.push('/login')
-      ElMessage.error('登录已过期，请重新登录')
+      ElMessage.error(error.response?.data?.msg || '登录已过期，请重新登录')
     } else {
       ElMessage.error(error.response?.data?.msg || error.message || '网络错误')
     }

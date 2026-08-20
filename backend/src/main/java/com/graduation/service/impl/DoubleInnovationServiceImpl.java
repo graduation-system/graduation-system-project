@@ -1,6 +1,8 @@
 package com.graduation.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.graduation.config.CacheHelper;
 import com.graduation.dto.DoubleInnovationApplyDTO;
@@ -16,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -70,6 +71,9 @@ public class DoubleInnovationServiceImpl extends ServiceImpl<DoubleInnovationApp
             throw new RuntimeException("该记录已审核，无法重复操作");
         }
 
+        if (status == null || (status != 1 && status != 2)) {
+            throw new RuntimeException("审核状态不合法");
+        }
         app.setStatus(status);
         app.setReviewerId(reviewerId);
         app.setReviewTime(LocalDateTime.now());
@@ -90,18 +94,20 @@ public class DoubleInnovationServiceImpl extends ServiceImpl<DoubleInnovationApp
     }
 
     @Override
-    public List<DoubleInnovationApplication> listByStatus(Integer status) {
+    public IPage<DoubleInnovationApplication> pageApplications(long current, long size, Integer status) {
+        long safeCurrent = Math.max(current, 1);
+        long safeSize = Math.min(Math.max(size, 1), 100);
         LambdaQueryWrapper<DoubleInnovationApplication> wrapper = new LambdaQueryWrapper<>();
         if (status != null) wrapper.eq(DoubleInnovationApplication::getStatus, status);
         wrapper.orderByDesc(DoubleInnovationApplication::getCreateTime);
-        return applicationMapper.selectList(wrapper);
+        return applicationMapper.selectPage(new Page<>(safeCurrent, safeSize), wrapper);
     }
 
     @Override
-    public DoubleInnovationApplication getPendingByStudentId(Long studentId) {
+    public DoubleInnovationApplication getLatestByStudentId(Long studentId) {
         LambdaQueryWrapper<DoubleInnovationApplication> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(DoubleInnovationApplication::getStudentId, studentId);
-        wrapper.eq(DoubleInnovationApplication::getStatus, 0);
+        wrapper.orderByDesc(DoubleInnovationApplication::getCreateTime).last("LIMIT 1");
         return applicationMapper.selectOne(wrapper);
     }
 

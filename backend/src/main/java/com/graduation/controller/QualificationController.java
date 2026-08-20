@@ -39,11 +39,17 @@ public class QualificationController {
     public R<PageResult<TeacherQualification>> page(@RequestParam(defaultValue = "1") long current,
                                                      @RequestParam(defaultValue = "10") long size,
                                                      @RequestParam(required = false) Integer status,
-                                                     @RequestParam(required = false) Long majorId) {
+                                                     @RequestParam(required = false) Long majorId,
+                                                     @RequestParam(required = false) String keyword) {
         Page<TeacherQualification> page = new Page<>(current, size);
         LambdaQueryWrapper<TeacherQualification> wrapper = new LambdaQueryWrapper<>();
         if (status != null) wrapper.eq(TeacherQualification::getStatus, status);
         if (majorId != null) wrapper.apply("FIND_IN_SET({0}, major_ids)", majorId);
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            String value = keyword.trim();
+            wrapper.and(w -> w.like(TeacherQualification::getTeacherName, value)
+                    .or().like(TeacherQualification::getTeacherNo, value));
+        }
         wrapper.orderByDesc(TeacherQualification::getCreateTime);
         Page<TeacherQualification> result = qualificationService.page(page, wrapper);
         return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
@@ -67,9 +73,10 @@ public class QualificationController {
     @PostMapping("/review/{id}/{status}")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
     public R<Void> review(@PathVariable Long id, @PathVariable Integer status,
-                           @RequestParam(required = false) String reason, Authentication auth) {
+                           @RequestParam(required = false) String reason,
+                           @RequestParam(required = false) String rejectAttachmentPath, Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
-        qualificationService.review(id, status, reason, user.getId());
+        qualificationService.review(id, status, reason, rejectAttachmentPath, user.getId());
         return R.ok();
     }
 
@@ -108,6 +115,12 @@ public class QualificationController {
         }
     }
 
+    @PostMapping("/upload-review-attachment")
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<String> uploadReviewAttachment(@RequestParam("file") MultipartFile file) throws IOException {
+        return uploadAttachment(file);
+    }
+
     @PostMapping("/upload-attachment")
     public R<String> uploadAttachment(@RequestParam("file") MultipartFile file) throws IOException {
         log.info("[UPLOAD] 收到上传请求: filename={}, size={}", file.getOriginalFilename(), file.getSize());
@@ -133,12 +146,12 @@ public class QualificationController {
     public void download(@PathVariable String filename, jakarta.servlet.http.HttpServletRequest httpRequest, jakarta.servlet.http.HttpServletResponse response) throws IOException {
         log.info("[DOWNLOAD] 收到请求: filename={}, url={}", filename, httpRequest.getRequestURL());
         log.info("[DOWNLOAD] 基础目录: {}", ATTACHMENT_BASE_DIR.toAbsolutePath());
-        Path filePath = ATTACHMENT_BASE_DIR.resolve(filename).toAbsolutePath();
+        Path filePath = resolveAttachmentPath(filename);
         log.info("[DOWNLOAD] 解析文件路径: {}", filePath);
-        log.info("[DOWNLOAD] 文件存在: {}", Files.exists(filePath));
+        log.info("[DOWNLOAD] 文件存在: {}", filePath != null && Files.isRegularFile(filePath));
 
-        if (!Files.exists(filePath)) {
-            response.sendError(404, "文件不存在: " + filename + ", 尝试路径: " + filePath);
+        if (filePath == null || !Files.isRegularFile(filePath)) {
+            writeAttachmentNotFound(response);
             return;
         }
         String contentType = getContentType(filename);
@@ -152,12 +165,12 @@ public class QualificationController {
     public void preview(@PathVariable String filename, jakarta.servlet.http.HttpServletRequest httpRequest, jakarta.servlet.http.HttpServletResponse response) throws IOException {
         log.info("[PREVIEW] 收到请求: filename={}, url={}", filename, httpRequest.getRequestURL());
         log.info("[PREVIEW] 基础目录: {}", ATTACHMENT_BASE_DIR.toAbsolutePath());
-        Path filePath = ATTACHMENT_BASE_DIR.resolve(filename).toAbsolutePath();
+        Path filePath = resolveAttachmentPath(filename);
         log.info("[PREVIEW] 解析文件路径: {}", filePath);
-        log.info("[PREVIEW] 文件存在: {}", Files.exists(filePath));
+        log.info("[PREVIEW] 文件存在: {}", filePath != null && Files.isRegularFile(filePath));
 
-        if (!Files.exists(filePath)) {
-            response.sendError(404, "文件不存在: " + filename + ", 尝试路径: " + filePath);
+        if (filePath == null || !Files.isRegularFile(filePath)) {
+            writeAttachmentNotFound(response);
             return;
         }
         String contentType = getContentType(filename);
@@ -165,6 +178,21 @@ public class QualificationController {
         response.setHeader("Content-Disposition", "inline; filename=\"" + filename + "\"");
         Files.copy(filePath, response.getOutputStream());
         response.getOutputStream().flush();
+    }
+
+    /** 解析附件路径，避免路径穿越并保证不存在文件时直接返回 404。 */
+    private Path resolveAttachmentPath(String filename) {
+        if (filename == null || filename.isBlank()) return null;
+        Path filePath = ATTACHMENT_BASE_DIR.resolve(filename).normalize().toAbsolutePath();
+        return filePath.startsWith(ATTACHMENT_BASE_DIR) ? filePath : null;
+    }
+
+    /** 不调用 sendError，避免错误二次分发被安全过滤器误判为未登录。 */
+    private void writeAttachmentNotFound(jakarta.servlet.http.HttpServletResponse response) throws IOException {
+        response.setStatus(jakarta.servlet.http.HttpServletResponse.SC_NOT_FOUND);
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"code\":404,\"msg\":\"附件不存在或已被删除\",\"data\":null}");
+        response.getWriter().flush();
     }
 
     private String getContentType(String filename) {

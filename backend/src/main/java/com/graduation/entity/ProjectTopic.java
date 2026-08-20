@@ -29,6 +29,7 @@ public class ProjectTopic {
     private Long deptId;
     private Integer status;
     private String rejectReason;
+    private String rejectAttachmentPath;
     private Long reviewerId;
     private LocalDateTime reviewTime;
     private Integer selectedCount;

@@ -17,5 +17,8 @@ public interface MentorAssignmentMapper extends BaseMapper<MentorAssignment> {
 
     List<Map<String, Object>> selectAssignmentPage(@Param("grade") String grade,
                               @Param("phase") String phase, @Param("status") Integer status, @Param("studentName") String studentName,
-                              @Param("studentNo") String studentNo);
+                              @Param("studentNo") String studentNo,
+                              @Param("teacherName") String teacherName,
+                              @Param("startTime") String startTime, @Param("endTime") String endTime,
+                              @Param("sortField") String sortField, @Param("sortOrder") String sortOrder);
 }

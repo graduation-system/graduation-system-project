@@ -4,12 +4,16 @@ export function getDashboardStats() {
   return request({ url: '/dashboard/stats', method: 'get' })
 }
 
-export function getRecentSelections() {
-  return request({ url: '/dashboard/recent', method: 'get' })
+export function getRecentSelections(params) {
+  return request({ url: '/dashboard/recent', method: 'get', params })
 }
 
 export function getTopicSelection() {
   return request({ url: '/dashboard/topic-selection', method: 'get' })
+}
+
+export function getTopicSelectionDetails() {
+  return request({ url: '/dashboard/topic-selection/detail', method: 'get' })
 }
 
 export function getSelectionStatus() {

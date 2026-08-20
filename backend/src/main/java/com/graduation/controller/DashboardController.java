@@ -1,13 +1,16 @@
 package com.graduation.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.graduation.config.CacheHelper;
 import com.graduation.entity.*;
 import com.graduation.mapper.*;
+import com.graduation.result.PageResult;
 import com.graduation.result.R;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -235,7 +238,10 @@ public class DashboardController {
 
     @GetMapping("/recent")
     @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
-    public R<List<StudentSelection>> recentSelections() {
+    public R<PageResult<StudentSelection>> recentSelections(@RequestParam(defaultValue = "1") long current,
+                                                                @RequestParam(defaultValue = "10") long size) {
+        // 控制页大小，避免看板接口被过大的请求拖慢。
+        size = Math.min(Math.max(size, 1), 50);
         LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
         wrapper.select(StudentSelection::getId, StudentSelection::getStudentId,
                        StudentSelection::getStudentName, StudentSelection::getStudentNo,
@@ -245,9 +251,9 @@ public class DashboardController {
                        StudentSelection::getTeacherName, StudentSelection::getVolunteerOrder,
                        StudentSelection::getSelectionPhase, StudentSelection::getStatus,
                        StudentSelection::getCreateTime, StudentSelection::getUpdateTime);
-        wrapper.orderByDesc(StudentSelection::getId);
-        wrapper.last("LIMIT 10");
-        return R.ok(selectionMapper.selectList(wrapper));
+        wrapper.orderByDesc(StudentSelection::getCreateTime).orderByDesc(StudentSelection::getId);
+        Page<StudentSelection> page = selectionMapper.selectPage(new Page<>(Math.max(current, 1), size), wrapper);
+        return R.ok(new PageResult<>(page.getTotal(), page.getRecords(), page.getCurrent(), page.getSize()));
     }
 
     /**
@@ -256,19 +262,32 @@ public class DashboardController {
     @GetMapping("/topic-selection")
     @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
     public R<List<Map<String, Object>>> topicSelection() {
-        // 用原生SQL避免ONLY_FULL_GROUP_BY问题
-        List<Map<String, Object>> rows = selectionMapper.selectList(
+        // 图表仅展示人数最多的 10 个课题，完整列表在详情接口中提供。
+        return R.ok(topicSelectionRows().stream().limit(10).collect(Collectors.toList()));
+    }
+
+    /**
+     * 全部课题选题人数，用于看板详情弹窗的搜索和排序。
+     */
+    @GetMapping("/topic-selection/detail")
+    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
+    public R<List<Map<String, Object>>> topicSelectionDetail() {
+        return R.ok(topicSelectionRows());
+    }
+
+    private List<Map<String, Object>> topicSelectionRows() {
+        return selectionMapper.selectList(
                 new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStatus, 1)
         ).stream().collect(Collectors.groupingBy(
                 StudentSelection::getTopicName, Collectors.counting()
-        )).entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-                .limit(10).map(e -> {
+        )).entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed()
+                .thenComparing(Map.Entry.comparingByKey(Comparator.nullsLast(String::compareTo))))
+                .map(e -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("name", e.getKey());
                     m.put("value", e.getValue().intValue());
                     return m;
                 }).collect(Collectors.toList());
-        return R.ok(rows);
     }
 
     /**

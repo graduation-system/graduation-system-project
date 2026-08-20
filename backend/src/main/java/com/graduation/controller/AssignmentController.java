@@ -71,8 +71,13 @@ public class AssignmentController {
                                                    @RequestParam(required = false) String phase,
                                                    @RequestParam(required = false) Integer status,
                                                    @RequestParam(required = false) String studentName,
-                                                   @RequestParam(required = false) String studentNo) {
-        List<Map<String, Object>> allRecords = assignmentMapper.selectAssignmentPage(grade, phase, status, studentName, studentNo);
+                                                   @RequestParam(required = false) String studentNo,
+                                                   @RequestParam(required = false) String teacherName,
+                                                   @RequestParam(required = false) String startTime,
+                                                   @RequestParam(required = false) String endTime,
+                                                   @RequestParam(defaultValue = "createTime") String sortField,
+                                                   @RequestParam(defaultValue = "desc") String sortOrder) {
+        List<Map<String, Object>> allRecords = assignmentMapper.selectAssignmentPage(grade, phase, status, studentName, studentNo, teacherName, startTime, endTime, sortField, sortOrder);
 
         log.info("[ASSIGN_PAGE] current={}, size={}, grade='{}', phase='{}', name='{}', no='{}', allRecords.size()={}",
                 current, size, grade, phase, studentName, studentNo, allRecords.size());
@@ -120,7 +125,7 @@ public class AssignmentController {
                                                            @RequestParam(required = false) Integer status,
                                                            @RequestParam(required = false) String studentName,
                                                            @RequestParam(required = false) String studentNo) {
-        List<Map<String, Object>> allRecords = assignmentMapper.selectAssignmentPage(grade, phase, status, studentName, studentNo);
+        List<Map<String, Object>> allRecords = assignmentMapper.selectAssignmentPage(grade, phase, status, studentName, studentNo, null, null, null, "createTime", "desc");
 
         long total = allRecords.size();
         int fromIndex = (int) ((current - 1) * size);

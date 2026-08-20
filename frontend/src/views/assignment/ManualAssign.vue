@@ -72,7 +72,7 @@
         <el-form-item label="学生">
           <el-input :value="assignForm.studentName" disabled />
         </el-form-item>
-        <el-form-item label="指导导师" prop="teacherId" required>
+        <el-form-item label="指导导师">
           <el-select
             v-model="assignForm.teacherId"
             filterable
@@ -84,7 +84,7 @@
             <el-option v-for="item in teachers" :key="item.id" :label="item.realName" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="导师课题" prop="topicId" required>
+        <el-form-item label="导师课题">
           <el-select
             v-model="assignForm.topicId"
             filterable
@@ -111,7 +111,7 @@
             show-icon
           />
         </el-form-item>
-        <el-form-item label="调整原因" prop="adjustReason" required>
+        <el-form-item label="调整原因">
           <el-input
             v-model="assignForm.adjustReason"
             type="textarea"
@@ -262,12 +262,16 @@ function topicLabel(topic) {
 }
 
 async function handleConfirm() {
-  if (!assignForm.topicId || !assignForm.teacherId) {
-    ElMessage.warning('请选择课题和导师')
+  if (!assignForm.teacherId) {
+    ElMessage.warning('请选择指导导师')
+    return
+  }
+  if (!assignForm.topicId) {
+    ElMessage.warning('请选择导师名下已通过的课题')
     return
   }
   if (!assignForm.adjustReason.trim()) {
-    ElMessage.warning('请填写调整原因')
+    ElMessage.warning('请填写本次手动分配或调整的原因')
     return
   }
   try {

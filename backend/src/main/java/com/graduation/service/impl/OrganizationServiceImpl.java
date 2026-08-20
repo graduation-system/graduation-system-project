@@ -67,7 +67,8 @@ public class OrganizationServiceImpl extends ServiceImpl<OrganizationMapper, Org
     @Override
     public boolean save(Organization entity) {
         validateOrganizationType(entity.getOrgType());
-        normalizeClassName(entity);
+        normalizeFields(entity);
+        validateDuplicate(entity, null);
 
         for (int attempt = 1; attempt <= CODE_GENERATION_MAX_ATTEMPTS; attempt++) {
             entity.setId(null);
@@ -99,7 +100,8 @@ public class OrganizationServiceImpl extends ServiceImpl<OrganizationMapper, Org
         }
         entity.setOrgType(existing.getOrgType());
         entity.setCode(existing.getCode());
-        normalizeClassName(entity);
+        normalizeFields(entity);
+        validateDuplicate(entity, entity.getId());
 
         boolean result = super.updateById(entity);
         if (result) {
@@ -160,12 +162,40 @@ public class OrganizationServiceImpl extends ServiceImpl<OrganizationMapper, Org
         }
     }
 
-    private void normalizeClassName(Organization organization) {
+    private void normalizeFields(Organization organization) {
+        organization.setName(organization.getName() == null ? null : organization.getName().trim());
+        if (organization.getParentId() != null && organization.getParentId() <= 0) organization.setParentId(null);
         if (!"MAJOR".equals(organization.getOrgType()) || organization.getClassName() == null) {
             organization.setClassName(null);
             return;
         }
         String className = organization.getClassName().trim();
         organization.setClassName(className.isEmpty() ? null : className);
+    }
+
+    private void validateDuplicate(Organization entity, Long excludeId) {
+        if (entity.getName() == null || entity.getName().isBlank()) {
+            throw new IllegalArgumentException("机构名称不能为空");
+        }
+        LambdaQueryWrapper<Organization> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(Organization::getOrgType, entity.getOrgType())
+                .eq(Organization::getName, entity.getName())
+                .ne(excludeId != null, Organization::getId, excludeId);
+        if ("COLLEGE".equals(entity.getOrgType())) {
+            // 学院名称在全局唯一，例如不能重复新增“计算机学院”。
+        } else {
+            wrapper.eq(Organization::getParentId, entity.getParentId());
+            if ("MAJOR".equals(entity.getOrgType())) {
+                if (entity.getClassName() == null) {
+                    wrapper.isNull(Organization::getClassName);
+                } else {
+                    wrapper.eq(Organization::getClassName, entity.getClassName());
+                }
+            }
+        }
+        if (count(wrapper) > 0) {
+            String label = "COLLEGE".equals(entity.getOrgType()) ? "学院" : "MAJOR".equals(entity.getOrgType()) ? "专业和班级" : "系";
+            throw new IllegalArgumentException("已存在相同的" + label + "数据，不能重复新增");
+        }
     }
 }

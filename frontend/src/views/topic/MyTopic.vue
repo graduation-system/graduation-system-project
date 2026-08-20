@@ -26,6 +26,12 @@
         <template #default="{ row }"><el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag></template>
       </el-table-column>
       <el-table-column prop="rejectReason" label="驳回原因" show-overflow-tooltip />
+      <el-table-column label="示例文件" width="100">
+        <template #default="{ row }">
+          <el-button v-if="row.rejectAttachmentPath" type="primary" link @click="handlePreview(row.rejectAttachmentPath)">查看</el-button>
+          <span v-else style="color:#c0c4cc">无</span>
+        </template>
+      </el-table-column>
       <el-table-column prop="selectedCount" label="已选人数" width="90" />
       <el-table-column label="操作" width="180" fixed="right">
         <template #default="{ row }">
@@ -69,6 +75,7 @@
       <el-button v-if="!isDetail" type="primary" @click="handleSubmit">提交</el-button>
     </template>
   </el-dialog>
+  <FilePreviewDialog v-model="previewVisible" :file-path="previewFilePath" />
 </template>
 
 <script setup>
@@ -77,11 +84,14 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatTopicType } from '@/utils/topicType'
 import { getMajors } from '@/api/org'
 import { getMyTopics, submitTopic, withdrawTopic } from '@/api/topic'
+import FilePreviewDialog from '@/components/FilePreviewDialog.vue'
 import { checkAction } from '@/api/timenode'
 import { getMyQualifications } from '@/api/qualification'
 
 const loading = ref(false)
 const tableData = ref([])
+const previewVisible = ref(false)
+const previewFilePath = ref('')
 const majors = ref([])
 const qualifiedMajors = ref([])
 const dialogVisible = ref(false)
@@ -178,6 +188,11 @@ async function handleSubmit() {
     await loadData()
   } catch (e) { /* silent */ }
 }
+function handlePreview(path) {
+  previewFilePath.value = path
+  previewVisible.value = true
+}
+
 async function handleWithdraw(row) {
   try {
     await ElMessageBox.confirm(`确定撤销课题申报 "${row.topicName}" 吗？撤销后不可恢复。`, '提示', { type: 'warning' })

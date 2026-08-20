@@ -29,14 +29,22 @@ public class TopicController {
     public R<PageResult<ProjectTopic>> page(@RequestParam(defaultValue = "1") long current,
                                              @RequestParam(defaultValue = "10") long size,
                                              @RequestParam(required = false) Integer status,
-                                             @RequestParam(required = false) String keyword) {
+                                             @RequestParam(required = false) String keyword,
+                                             @RequestParam(defaultValue = "createTime") String sortField,
+                                             @RequestParam(defaultValue = "desc") String sortOrder) {
         Page<ProjectTopic> page = new Page<>(current, size);
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
         if (status != null) wrapper.eq(ProjectTopic::getStatus, status);
         if (keyword != null && !keyword.isEmpty()) {
             wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword).or().like(ProjectTopic::getTopicCode, keyword));
         }
-        wrapper.orderByDesc(ProjectTopic::getCreateTime);
+        boolean ascending = "asc".equalsIgnoreCase(sortOrder);
+        switch (sortField) {
+            case "teacherName" -> wrapper.orderBy(true, ascending, ProjectTopic::getTeacherName);
+            case "topicName" -> wrapper.orderBy(true, ascending, ProjectTopic::getTopicName);
+            case "createTime" -> wrapper.orderBy(true, ascending, ProjectTopic::getCreateTime);
+            default -> wrapper.orderByDesc(ProjectTopic::getCreateTime);
+        }
         Page<ProjectTopic> result = topicService.page(page, wrapper);
         return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
     }
@@ -79,9 +87,10 @@ public class TopicController {
     @PostMapping("/review/{id}/{status}")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
     public R<Void> review(@PathVariable Long id, @PathVariable Integer status,
-                           @RequestParam(required = false) String reason, Authentication auth) {
+                           @RequestParam(required = false) String reason,
+                           @RequestParam(required = false) String rejectAttachmentPath, Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
-        topicService.reviewTopic(id, status, reason, user.getId());
+        topicService.reviewTopic(id, status, reason, rejectAttachmentPath, user.getId());
         return R.ok();
     }
 

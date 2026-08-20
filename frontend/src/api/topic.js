@@ -28,8 +28,8 @@ export function submitTopic(data) {
   return request({ url: '/topic/submit', method: 'post', data })
 }
 
-export function reviewTopic(id, status, reason) {
-  return request({ url: `/topic/review/${id}/${status}`, method: 'post', params: reason ? { reason } : {} })
+export function reviewTopic(id, status, reason, rejectAttachmentPath) {
+  return request({ url: `/topic/review/${id}/${status}`, method: 'post', params: { ...(reason ? { reason } : {}), ...(rejectAttachmentPath ? { rejectAttachmentPath } : {}) } })
 }
 
 export function withdrawTopic(id) {

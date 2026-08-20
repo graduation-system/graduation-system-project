@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
@@ -68,6 +69,10 @@ public class AuthController {
             }
             log.info("Local login succeeded: username={}", user.getUsername());
             return R.ok(vo);
+        } catch (DisabledException e) {
+            // Spring Security 在密码校验前会识别禁用账户，单独提示以避免误导用户。
+            log.warn("Local login rejected: username={}, reason=user_disabled", dto.getUsername());
+            return R.fail("账户已被禁用，请联系管理员启用后再登录");
         } catch (Exception e) {
             log.warn("Local login failed: username={}, reason={}", dto.getUsername(), e.getClass().getSimpleName(), e);
             return R.fail("用户名或密码错误");

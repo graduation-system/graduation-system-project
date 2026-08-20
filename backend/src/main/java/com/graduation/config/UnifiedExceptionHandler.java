@@ -23,7 +23,10 @@ public class UnifiedExceptionHandler implements AuthenticationEntryPoint, org.sp
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException authException) throws IOException, ServletException {
         response.setContentType("application/json;charset=UTF-8");
         String msg = "未登录或token已过期";
-        if (authException instanceof BadCredentialsException) {
+        Object authErrorMessage = request.getAttribute("authErrorMessage");
+        if (authErrorMessage instanceof String message && !message.isBlank()) {
+            msg = message;
+        } else if (authException instanceof BadCredentialsException) {
             msg = "用户名或密码错误";
         } else if (authException instanceof DisabledException) {
             msg = "账户已被禁用";

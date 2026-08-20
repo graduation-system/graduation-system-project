@@ -7,7 +7,13 @@
       </div>
     </template>
 
-    <el-table :data="tableData" border v-loading="loading" row-key="id" default-expand-all>
+    <el-form :inline="true" :model="searchForm" class="search-form" @submit.prevent>
+      <el-form-item label="名称"><el-input v-model="searchForm.keyword" placeholder="机构名称" clearable /></el-form-item>
+      <el-form-item label="类型"><el-select v-model="searchForm.orgType" placeholder="全部" clearable style="width: 120px"><el-option label="学院" value="COLLEGE" /><el-option label="系" value="DEPT" /><el-option label="专业" value="MAJOR" /></el-select></el-form-item>
+      <el-form-item><el-button type="primary" @click="handleSearch">查询</el-button><el-button @click="resetSearch">重置</el-button></el-form-item>
+    </el-form>
+
+    <el-table :data="tableData" border v-loading="loading" row-key="id">
       <el-table-column prop="name" label="名称" />
       <el-table-column prop="orgType" label="类型" width="100">
         <template #default="{ row }">
@@ -36,6 +42,9 @@
         </template>
       </el-table-column>
     </el-table>
+    <div class="pagination-wrap">
+      <el-pagination :current-page="pagination.current" :page-size="pagination.size" :total="pagination.total" :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next, jumper" @size-change="handleSizeChange" @current-change="handleCurrentChange" />
+    </div>
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="450px" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="80px">
@@ -84,7 +93,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getOrgTree, createOrg, updateOrg, deleteOrg } from '@/api/org'
+import { getOrgTree, getOrgPage, createOrg, updateOrg, deleteOrg } from '@/api/org'
 
 const loading = ref(false)
 const tableData = ref([])
@@ -92,6 +101,8 @@ const treeData = ref([])
 const dialogVisible = ref(false)
 const dialogTitle = ref('新增机构')
 const formRef = ref(null)
+const searchForm = reactive({ keyword: '', orgType: '' })
+const pagination = reactive({ current: 1, size: 10, total: 0 })
 
 const formData = reactive({ id: null, name: '', orgType: 'DEPT', className: '', parentId: null, code: '', sortOrder: 0 })
 
@@ -120,12 +131,36 @@ function flattenTree(nodes, list = []) {
 async function loadData() {
   loading.value = true
   try {
-    const res = await getOrgTree()
-    console.log('[OrgManage] API response:', JSON.stringify(res, null, 2))
-    tableData.value = flattenTree(res)
-    treeData.value = res
-    console.log('[OrgManage] tableData after flatten:', tableData.value.map(r => ({ id: r.id, name: r.name, className: r.className })))
-  } catch (e) { console.error(e) } finally { loading.value = false }
+    const [page, tree] = await Promise.all([
+      getOrgPage({ ...searchForm, current: pagination.current, size: pagination.size }),
+      getOrgTree()
+    ])
+    tableData.value = page.records || []
+    pagination.total = page.total || 0
+    treeData.value = tree || []
+  } catch (e) { /* 请求错误已由拦截器提示 */ } finally { loading.value = false }
+}
+
+function handleSearch() {
+  pagination.current = 1
+  loadData()
+}
+
+function resetSearch() {
+  Object.assign(searchForm, { keyword: '', orgType: '' })
+  pagination.current = 1
+  loadData()
+}
+
+function handleSizeChange(size) {
+  pagination.size = size
+  pagination.current = 1
+  loadData()
+}
+
+function handleCurrentChange(current) {
+  pagination.current = current
+  loadData()
 }
 
 function handleAdd() {
@@ -169,6 +204,8 @@ onMounted(loadData)
 </script>
 
 <style scoped lang="scss">
+.search-form { margin-bottom: 16px; }
+.pagination-wrap { display: flex; justify-content: flex-end; margin-top: 16px; }
 .card-header {
   display: flex;
   justify-content: space-between;

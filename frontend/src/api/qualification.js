@@ -16,8 +16,8 @@ export function submitQualification(data) {
   return request({ url: '/qualification/submit', method: 'post', data })
 }
 
-export function reviewQualification(id, status, reason) {
-  return request({ url: `/qualification/review/${id}/${status}`, method: 'post', params: reason ? { reason } : {} })
+export function reviewQualification(id, status, reason, rejectAttachmentPath) {
+  return request({ url: `/qualification/review/${id}/${status}`, method: 'post', params: { ...(reason ? { reason } : {}), ...(rejectAttachmentPath ? { rejectAttachmentPath } : {}) } })
 }
 
 export function withdrawQualification(id) {

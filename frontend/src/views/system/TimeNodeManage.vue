@@ -7,6 +7,11 @@
       </div>
     </template>
 
+    <el-form :inline="true" :model="searchForm" class="search-form">
+      <el-form-item label="适用年级"><el-input v-model="searchForm.targetGrade" placeholder="如 2022" clearable /></el-form-item>
+      <el-form-item label="状态"><el-select v-model="searchForm.status" placeholder="全部" clearable style="width: 110px"><el-option label="开启" :value="1" /><el-option label="关闭" :value="0" /></el-select></el-form-item>
+      <el-form-item><el-button type="primary" @click="handleSearch">查询</el-button><el-button @click="resetSearch">重置</el-button></el-form-item>
+    </el-form>
     <el-table :data="tableData" stripe v-loading="loading" border>
       <el-table-column prop="nodeCode" label="节点编码" width="130" />
       <el-table-column prop="nodeName" label="节点名称" width="180" />
@@ -35,6 +40,7 @@
         </template>
       </el-table-column>
     </el-table>
+    <div class="pagination-wrap"><el-pagination v-model:current-page="pagination.current" v-model:page-size="pagination.size" :total="pagination.total" :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next, jumper" @size-change="handleSizeChange" @current-change="loadData" /></div>
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="550px" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
@@ -84,7 +90,9 @@ const dialogVisible = ref(false)
 const dialogTitle = ref('新增节点')
 const formRef = ref(null)
 
-const formData = reactive({ id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: null, description: '', status: 1 })
+const formData = reactive({ id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: null, description: '', status: 0 })
+const searchForm = reactive({ targetGrade: '', status: null })
+const pagination = reactive({ current: 1, size: 10, total: 0 })
 
 // 节点名称到说明的映射
 const DESCRIPTION_MAP = {
@@ -119,14 +127,19 @@ function formatTime(time) {
 async function loadData() {
   loading.value = true
   try {
-    const res = await getTimeNodePage({ current: 1, size: 100 })
+    const res = await getTimeNodePage({ ...searchForm, current: pagination.current, size: pagination.size })
     tableData.value = res.records || []
+    pagination.total = res.total || 0
   } catch (e) { /* silent */ } finally { loading.value = false }
 }
 
+function handleSearch() { pagination.current = 1; loadData() }
+function resetSearch() { Object.assign(searchForm, { targetGrade: '', status: null }); pagination.current = 1; loadData() }
+function handleSizeChange() { pagination.current = 1; loadData() }
+
 function handleAdd() {
   dialogTitle.value = '新增节点'
-  Object.assign(formData, { id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: null, description: '', status: 1 })
+  Object.assign(formData, { id: null, nodeCode: '', nodeName: '', startTime: '', endTime: '', targetGrade: null, description: '', status: 0 })
   dialogVisible.value = true
 }
 
@@ -209,6 +222,8 @@ onMounted(loadData)
   font-size: 16px;
 }
 
+.search-form { margin-bottom: 16px; }
+.pagination-wrap { display: flex; justify-content: flex-end; margin-top: 16px; }
 .form-tip {
   color: var(--el-text-color-secondary);
   font-size: 12px;
