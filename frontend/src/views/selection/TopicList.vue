@@ -8,25 +8,38 @@
     <el-alert v-if="advisorName" :title="'您的本科导师是 ' + advisorName + '，以下课题中标记 ⭐ 的是其出的题，供您优先参考'" type="success" :closable="false" style="margin-bottom:16px;" />
 
     <el-form :inline="true" :model="searchForm" class="search-form">
+      <el-form-item label="课题名称">
+        <el-input v-model="searchForm.topicName" placeholder="请输入课题名称" clearable style="width: 200px" />
+      </el-form-item>
+      <el-form-item label="主要面向专业">
+        <el-input v-model="searchForm.primaryTargetMajorName" placeholder="请输入专业名称" clearable style="width: 150px" />
+      </el-form-item>
       <el-form-item label="类型">
-        <el-select v-model="searchForm.type" placeholder="全部类型" clearable style="width: 120px;">
+        <el-select v-model="searchForm.topicType" placeholder="全部类型" clearable style="width: 120px">
           <el-option label="工程设计" value="DESIGN" />
           <el-option label="理论研究" value="THEORY" />
           <el-option label="应用开发" value="APPLICATION" />
           <el-option label="其他" value="OTHER" />
         </el-select>
       </el-form-item>
-      <el-form-item label="关键词">
-        <el-input v-model="searchForm.keyword" placeholder="课题名称" clearable />
+      <el-form-item label="校企">
+        <el-select v-model="searchForm.isEnterprise" placeholder="全部" clearable style="width: 100px">
+          <el-option label="是" :value="1" />
+          <el-option label="否" :value="0" />
+        </el-select>
       </el-form-item>
-      <el-form-item>
-        <el-button type="primary" @click="loadData">查询</el-button>
+      <el-form-item label="教师">
+        <el-input v-model="searchForm.teacherName" placeholder="请输入教师姓名" clearable style="width: 120px" />
+      </el-form-item>
+      <el-form-item class="search-buttons">
+        <el-button type="primary" @click="handleSearch">查询</el-button>
+        <el-button @click="handleReset">重置</el-button>
       </el-form-item>
     </el-form>
 
     <el-table :data="tableData" stripe border v-loading="loading">
       <el-table-column prop="topicCode" label="编号" width="130" />
-      <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
+      <el-table-column prop="topicName" label="课题名称" width="180" show-overflow-tooltip />
       <el-table-column prop="primaryTargetMajorName" label="主要面向专业" width="150" />
       <el-table-column label="类型" width="100">
         <template #default="{ row }">
@@ -39,10 +52,12 @@
           <el-tag v-else type="info" size="small">否</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="teacherName" label="教师" width="90">
+      <el-table-column label="教师" width="120" show-overflow-tooltip>
         <template #default="{ row }">
-          <span>{{ row.teacherName }}</span>
-          <el-tag v-if="row.isAdvisorTopic" type="success" size="small" style="margin-left:4px;">本科导师</el-tag>
+          <div class="teacher-cell">
+            <span class="teacher-name">{{ row.teacherName }}</span>
+            <el-tag v-if="row.isAdvisorTopic" type="success" size="small">⭐ 本科导师</el-tag>
+          </div>
         </template>
       </el-table-column>
       <el-table-column label="操作" width="100" fixed="right">
@@ -51,6 +66,17 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <el-pagination
+      @size-change="handleSizeChange"
+      @current-change="handlePageChange"
+      :current-page="pagination.current"
+      :page-sizes="[10, 20, 50, 100]"
+      :page-size="pagination.size"
+      :total="pagination.total"
+      layout="total, sizes, prev, pager, next, jumper"
+      style="margin-top: 16px; display: flex; justify-content: flex-end;"
+    />
   </el-card>
 
   <el-dialog v-model="selectVisible" title="选择课题" width="550px" destroy-on-close>
@@ -86,7 +112,7 @@ import { formatTopicType } from '@/utils/topicType'
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { getAvailableTopics, submitSelection, getMyPhase } from '@/api/selection'
+import { getAvailableTopicsPage, submitSelection, getMyPhase } from '@/api/selection'
 
 const userStore = useUserStore()
 const loading = ref(false)
@@ -101,39 +127,79 @@ const selectionAllowed = ref(true)
 const selectionTip = ref('')
 const currentPhaseLabel = ref('')
 
+const pagination = reactive({
+  current: 1,
+  size: 10,
+  total: 0
+})
+
 const advisorName = computed(() => userStore.advisorName || '')
 
 const filteredAvailableTopics = computed(() => {
-  return availableTopics.value.filter(t => !isAlreadyVolunteer(t.id))
+  return availableTopics.value.filter(t => !isAlreadyVolunteer(t.id) && t.id !== selectedTopic.value?.id)
 })
 
 function isAlreadyVolunteer(topicId) {
   return volunteerList.value.some(v => v.id === topicId)
 }
 
-const searchForm = reactive({ type: '', keyword: '' })
+const searchForm = reactive({ 
+  topicName: '', 
+  primaryTargetMajorName: '',
+  topicType: '',
+  isEnterprise: null,
+  teacherName: ''
+})
 
 async function loadData() {
   loading.value = true
   try {
-    const params = { type: searchForm.type, keyword: searchForm.keyword }
-    const topics = await getAvailableTopics(params)
-    // 标记本科导师的课题，并排到最前面
+    const params = {
+      page: pagination.current,
+      size: pagination.size,
+      topicName: searchForm.topicName || undefined,
+      primaryTargetMajorName: searchForm.primaryTargetMajorName || undefined,
+      topicType: searchForm.topicType || undefined,
+      isEnterprise: searchForm.isEnterprise,
+      teacherName: searchForm.teacherName || undefined
+    }
+    const result = await getAvailableTopicsPage(params)
+    // 标记本科导师的课题
     const advisorId = userStore.advisorId
-    tableData.value = topics.map(t => ({
+    tableData.value = result.records.map(t => ({
       ...t,
       isAdvisorTopic: advisorId && t.teacherId === advisorId
     }))
-    // 本科导师的题排最前，其余按创建时间倒序
-    tableData.value.sort((a, b) => {
-      if (a.isAdvisorTopic && !b.isAdvisorTopic) return -1
-      if (!a.isAdvisorTopic && b.isAdvisorTopic) return 1
-      return new Date(b.createTime || 0).getTime() - new Date(a.createTime || 0).getTime()
-    })
+    pagination.total = result.total
     availableTopics.value = tableData.value
   } catch (e) { /* silent */ } finally { loading.value = false }
 }
 
+function handleSearch() {
+  pagination.current = 1
+  loadData()
+}
+
+function handleReset() {
+  searchForm.topicName = ''
+  searchForm.primaryTargetMajorName = ''
+  searchForm.topicType = ''
+  searchForm.isEnterprise = null
+  searchForm.teacherName = ''
+  pagination.current = 1
+  loadData()
+}
+
+function handleSizeChange(size) {
+  pagination.size = size
+  pagination.current = 1
+  loadData()
+}
+
+function handlePageChange(page) {
+  pagination.current = page
+  loadData()
+}
 
 async function checkSelectionAllowed() {
   try {
@@ -145,7 +211,7 @@ async function checkSelectionAllowed() {
     } else if (res.reason === 'access') {
       selectionTip.value = '您不符合该阶段的选题条件'
     } else if (res.reason === 'closed') {
-      selectionTip.value = getPhaseLabel(res.phase) + ' 时间窗口已关闭，暂无法选题'
+      selectionTip.value = '当前所有选课阶段均已关闭，暂无法选题'
     } else {
       selectionTip.value = ''
     }
@@ -220,6 +286,24 @@ onMounted(() => { loadData(); checkSelectionAllowed() })
 
 <style scoped lang="scss">
 .search-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   margin-bottom: 16px;
+}
+
+.search-form .search-buttons {
+  margin-left: auto;
+}
+
+.teacher-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.teacher-name {
+  flex-shrink: 0;
 }
 </style>

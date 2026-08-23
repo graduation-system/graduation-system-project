@@ -20,5 +20,6 @@ public interface MentorAssignmentMapper extends BaseMapper<MentorAssignment> {
                               @Param("studentNo") String studentNo,
                               @Param("teacherName") String teacherName,
                               @Param("startTime") String startTime, @Param("endTime") String endTime,
-                              @Param("sortField") String sortField, @Param("sortOrder") String sortOrder);
+                              @Param("sortField") String sortField, @Param("sortOrder") String sortOrder,
+                              @Param("className") String className, @Param("topicName") String topicName, @Param("primaryTargetMajorName") String primaryTargetMajorName);
 }

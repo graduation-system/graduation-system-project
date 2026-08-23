@@ -4,7 +4,7 @@
     <template #header><div class="card-header"><span>资质审核</span><div class="search-bar"><el-input v-model="query.keyword" clearable placeholder="教师姓名或工号" style="width:180px" @keyup.enter="handleSearch" /><el-select v-model="query.status" placeholder="全部状态" clearable style="width:120px" @change="handleSearch"><el-option label="待审核" :value="0" /><el-option label="通过" :value="1" /><el-option label="不通过" :value="2" /></el-select><el-button type="primary" @click="handleSearch">查询</el-button><el-button @click="resetSearch">重置</el-button></div></div></template>
     <el-table :data="tableData" stripe border v-loading="loading">
       <el-table-column prop="teacherName" label="教师姓名" width="100" /><el-table-column prop="teacherNo" label="工号" width="100" /><el-table-column prop="majorNames" label="申报专业" width="140" /><el-table-column prop="researchDirection" label="研究方向" show-overflow-tooltip /><el-table-column prop="guidanceHistory" label="指导情况" show-overflow-tooltip /><el-table-column prop="researchAchievements" label="科研成果" show-overflow-tooltip />
-      <el-table-column label="附件" width="96"><template #default="{ row }"><div v-if="row.attachmentPath" class="attachment-actions"><el-tooltip content="预览"><el-button type="primary" :icon="View" circle @click="handlePreview(row.attachmentPath)" /></el-tooltip><el-tooltip content="下载"><el-button type="success" :icon="Download" circle @click="handleDownload(row.attachmentPath)" /></el-tooltip></div><span v-else class="empty">无</span></template></el-table-column>
+      <el-table-column label="附件" width="140"><template #default="{ row }"><div v-if="getAttachmentList(row.attachmentPath).length > 0" class="attachment-list"><div v-for="(file, idx) in getAttachmentList(row.attachmentPath)" :key="idx" class="attachment-item"><span class="file-name">{{ file.name }}</span><div class="attachment-actions"><el-tooltip content="预览"><el-button type="primary" :icon="View" circle size="small" @click="handlePreview(file.path)" /></el-tooltip><el-tooltip content="下载"><el-button type="success" :icon="Download" circle size="small" @click="handleDownload(file.path)" /></el-tooltip></div></div></div><span v-else class="empty">无</span></template></el-table-column>
       <el-table-column prop="status" label="状态" width="90"><template #default="{ row }"><el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag></template></el-table-column><el-table-column prop="rejectReason" label="驳回原因" show-overflow-tooltip />
       <el-table-column label="示例文件" width="96"><template #default="{ row }"><el-button v-if="row.rejectAttachmentPath" type="primary" link @click="handlePreview(row.rejectAttachmentPath)">查看</el-button><span v-else class="empty">无</span></template></el-table-column>
       <el-table-column label="操作" width="160" fixed="right"><template #default="{ row }"><el-button v-if="row.status === 0" type="primary" link @click="handleReview(row, 1)">通过</el-button><el-button v-if="row.status === 0" type="danger" link @click="handleReview(row, 2)">不通过</el-button></template></el-table-column>
@@ -25,11 +25,22 @@ import request from '@/api/request'
 const loading=ref(false), tableData=ref([]), total=ref(0), reviewVisible=ref(false), previewVisible=ref(false), previewFilePath=ref('')
 const query=reactive({current:1,size:10,status:null,keyword:''}); const reviewForm=reactive({id:null,status:1,reason:'',rejectAttachmentPath:''})
 const uploadHeaders=computed(()=>{const token=localStorage.getItem('token');return token?{Authorization:`Bearer ${token}`}:{}})
-function statusType(s){return {0:'warning',1:'success',2:'danger',3:'info'}[s]||'info'}; function statusText(s){return {0:'待审核',1:'通过',2:'不通过',3:'已撤销'}[s]||'未知'}
+function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger', 3: 'info' }[s] || 'info' }
+function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过', 3: '已撤销' }[s] || '未知' }
+function getAttachmentList(path) {
+  if (!path) return []
+  try {
+    const arr = JSON.parse(path)
+    return Array.isArray(arr) ? arr.map(f => ({ name: f.originalName || f.name || '未知文件', path: f.path || f })) : []
+  } catch (e) {
+    if (path.startsWith('/')) return [{ name: path.split('/').pop() || '附件', path: path }]
+    return []
+  }
+}
 async function loadData(){loading.value=true;try{const res=await getQualificationPage(query);tableData.value=res.records||[];total.value=res.total||0}finally{loading.value=false}}
 function handleSearch(){query.current=1;loadData()} function resetSearch(){query.status=null;query.keyword='';handleSearch()} function handleSizeChange(){query.current=1;loadData()} function handleReview(row,status){Object.assign(reviewForm,{id:row.id,status,reason:'',rejectAttachmentPath:''});reviewVisible.value=true} function handlePreview(path){previewFilePath.value=path;previewVisible.value=true}
 function handleDownload(path){request({url:path,method:'get',responseType:'blob'}).then(blob=>{const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=path.split('/').pop()||'附件';a.click();URL.revokeObjectURL(u)})}
 function beforeUpload(file){if(file.size>10*1024*1024){ElMessage.error('文件不能超过10MB');return false}return true} function handleUploadSuccess(res){if(res.code===200){reviewForm.rejectAttachmentPath=res.data;ElMessage.success('示例文件上传成功')}else ElMessage.error(res.msg||'上传失败')}
 async function submitReview(){if(reviewForm.status===2&&!reviewForm.reason.trim())return ElMessage.warning('请填写驳回原因');await reviewQualification(reviewForm.id,reviewForm.status,reviewForm.reason,reviewForm.rejectAttachmentPath);ElMessage.success('审核成功');reviewVisible.value=false;loadData()}
 onMounted(loadData)
-</script><style scoped lang="scss">.card-header{display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:16px}.search-bar{display:flex;align-items:center;gap:10px}.pagination{display:flex;justify-content:flex-end;margin-top:16px}.attachment-actions{display:flex;gap:6px}.attachment-actions :deep(.el-button){margin:0}.empty{color:#c0c4cc}.uploaded{margin-left:10px;color:#67c23a;font-size:12px}</style>
+</script><style scoped lang="scss">.card-header{display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:16px}.search-bar{display:flex;align-items:center;gap:10px}.pagination{display:flex;justify-content:flex-end;margin-top:16px}.attachment-list{display:flex;flex-direction:column;gap:4px}.attachment-item{display:flex;align-items:center;gap:8px}.file-name{font-size:12px;color:#606266;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.attachment-actions{display:flex;gap:4px}.attachment-actions :deep(.el-button){margin:0}.empty{color:#c0c4cc}.uploaded{margin-left:10px;color:#67c23a;font-size:12px}</style>

@@ -46,6 +46,122 @@ public class DashboardController {
                 () -> buildStudentDashboard(student)));
     }
 
+    /**
+     * 学生工作台-时间安排查询（支持事件名称过滤）
+     */
+    @GetMapping("/student/timeline")
+    @PreAuthorize("hasAnyAuthority('STUDENT')")
+    public R<List<Map<String, Object>>> studentTimeline(
+            org.springframework.security.core.Authentication auth,
+            @RequestParam(required = false) String eventName) {
+        SysUser student = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getUsername, auth.getName()));
+        if (student == null) return R.fail("用户不存在");
+
+        List<TimeNode> timeNodes = timeNodeMapper.selectList(new LambdaQueryWrapper<TimeNode>()
+                .eq(TimeNode::getStatus, 1)
+                .and(wrapper -> wrapper.eq(TimeNode::getTargetGrade, student.getGrade())
+                        .or().isNull(TimeNode::getTargetGrade).or().eq(TimeNode::getTargetGrade, ""))
+                .like(eventName != null && !eventName.trim().isEmpty(), TimeNode::getNodeName, eventName)
+                .orderByAsc(TimeNode::getStartTime));
+
+        LocalDateTime now = LocalDateTime.now();
+        List<Map<String, Object>> timeline = timeNodes.stream()
+                .map(node -> timelineItem(node, now))
+                .collect(Collectors.toList());
+        return R.ok(timeline);
+    }
+
+    /**
+     * 学生工作台-待办与提醒分页查询（支持事件名称过滤）
+     */
+    @GetMapping("/student/reminders")
+    @PreAuthorize("hasAnyAuthority('STUDENT')")
+    public R<PageResult<Map<String, Object>>> studentReminders(
+            org.springframework.security.core.Authentication auth,
+            @RequestParam(required = false) String eventName,
+            @RequestParam(defaultValue = "1") long current,
+            @RequestParam(defaultValue = "5") long size) {
+        SysUser student = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getUsername, auth.getName()));
+        if (student == null) return R.fail("用户不存在");
+
+        List<StudentSelection> selections = selectionMapper.selectList(new LambdaQueryWrapper<StudentSelection>()
+                .eq(StudentSelection::getStudentId, student.getId()).orderByAsc(StudentSelection::getVolunteerOrder));
+        List<MentorAssignment> assignments = assignmentMapper.selectList(new LambdaQueryWrapper<MentorAssignment>()
+                .eq(MentorAssignment::getStudentId, student.getId()).orderByDesc(MentorAssignment::getUpdateTime));
+        DoubleInnovationApplication doubleApplication = doubleInnovationApplicationMapper.selectOne(
+                new LambdaQueryWrapper<DoubleInnovationApplication>().eq(DoubleInnovationApplication::getStudentId, student.getId())
+                        .orderByDesc(DoubleInnovationApplication::getCreateTime).last("LIMIT 1"));
+
+        boolean canSelect = studentSelectionService.canSelect(student.getId());
+        String selectionReason = studentSelectionService.getCanSelectReason(student.getId());
+        boolean assigned = !assignments.isEmpty() && assignments.get(0).getStatus() != null && assignments.get(0).getStatus() >= 1;
+
+        List<TimeNode> timeNodes = timeNodeMapper.selectList(new LambdaQueryWrapper<TimeNode>()
+                .eq(TimeNode::getStatus, 1)
+                .and(wrapper -> wrapper.eq(TimeNode::getTargetGrade, student.getGrade())
+                        .or().isNull(TimeNode::getTargetGrade).or().eq(TimeNode::getTargetGrade, ""))
+                .orderByAsc(TimeNode::getStartTime));
+        LocalDateTime now = LocalDateTime.now();
+        List<Map<String, Object>> timeline = timeNodes.stream().map(node -> timelineItem(node, now)).collect(Collectors.toList());
+
+        List<Map<String, Object>> allReminders = buildStudentReminders(canSelect, selectionReason, assigned, doubleApplication, timeline);
+
+        // 按事件名称过滤
+        if (eventName != null && !eventName.trim().isEmpty()) {
+            allReminders = allReminders.stream()
+                    .filter(r -> r.get("content") != null && r.get("content").toString().toLowerCase().contains(eventName.toLowerCase()))
+                    .collect(Collectors.toList());
+        }
+
+        long total = allReminders.size();
+        int fromIndex = (int) ((current - 1) * size);
+        int toIndex = Math.min(fromIndex + (int) size, (int) total);
+
+        List<Map<String, Object>> records = fromIndex >= total ? List.of() : allReminders.subList(fromIndex, toIndex);
+        return R.ok(new PageResult<>(total, records, current, size));
+    }
+
+    /**
+     * 学生工作台-我的最新动态分页查询（支持关键词模糊匹配）
+     */
+    @GetMapping("/student/activities")
+    @PreAuthorize("hasAnyAuthority('STUDENT')")
+    public R<PageResult<Map<String, Object>>> studentActivities(
+            org.springframework.security.core.Authentication auth,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "1") long current,
+            @RequestParam(defaultValue = "5") long size) {
+        SysUser student = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getUsername, auth.getName()));
+        if (student == null) return R.fail("用户不存在");
+
+        List<StudentSelection> selections = selectionMapper.selectList(new LambdaQueryWrapper<StudentSelection>()
+                .eq(StudentSelection::getStudentId, student.getId()).orderByAsc(StudentSelection::getVolunteerOrder));
+        List<MentorAssignment> assignments = assignmentMapper.selectList(new LambdaQueryWrapper<MentorAssignment>()
+                .eq(MentorAssignment::getStudentId, student.getId()).orderByDesc(MentorAssignment::getUpdateTime));
+        DoubleInnovationApplication doubleApplication = doubleInnovationApplicationMapper.selectOne(
+                new LambdaQueryWrapper<DoubleInnovationApplication>().eq(DoubleInnovationApplication::getStudentId, student.getId())
+                        .orderByDesc(DoubleInnovationApplication::getCreateTime).last("LIMIT 1"));
+
+        List<Map<String, Object>> allActivities = buildStudentActivities(selections, assignments, doubleApplication);
+
+        // 按关键词模糊匹配
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            allActivities = allActivities.stream()
+                    .filter(a -> a.get("content") != null && a.get("content").toString().toLowerCase().contains(keyword.toLowerCase()))
+                    .collect(Collectors.toList());
+        }
+
+        long total = allActivities.size();
+        int fromIndex = (int) ((current - 1) * size);
+        int toIndex = Math.min(fromIndex + (int) size, (int) total);
+
+        List<Map<String, Object>> records = fromIndex >= total ? List.of() : allActivities.subList(fromIndex, toIndex);
+        return R.ok(new PageResult<>(total, records, current, size));
+    }
+
     private Map<String, Object> buildStudentDashboard(SysUser student) {
         List<StudentSelection> selections = selectionMapper.selectList(new LambdaQueryWrapper<StudentSelection>()
                 .eq(StudentSelection::getStudentId, student.getId()).orderByAsc(StudentSelection::getVolunteerOrder));
@@ -177,10 +293,24 @@ public class DashboardController {
         else if ("closed".equals(selectionReason) && !assigned) reminders.add(reminder("warning", "当前选题窗口未开放或已关闭，请关注后续阶段安排", "查看进度", "/selection/my"));
         if (doubleApplication != null && Objects.equals(doubleApplication.getStatus(), 2)) reminders.add(reminder("error", "双创立项申请未通过，可查看原因后重新申请", "查看申请", "/selection/apply-double"));
         else if (doubleApplication != null && Objects.equals(doubleApplication.getStatus(), 0)) reminders.add(reminder("info", "双创立项申请正在审核中", "查看申请", "/selection/apply-double"));
-        timeline.stream().filter(item -> "current".equals(item.get("status"))).findFirst().ifPresent(node -> {
-            Object days = node.get("daysRemaining");
-            if (days instanceof Long && (Long) days <= 3) reminders.add(reminder("error", node.get("name") + "将在 " + days + " 天后截止", "查看时间安排", "/selection/my"));
-        });
+        
+        // 只过滤与学生相关的时间节点（排除导师资格申报、课题申报等教师专属节点）
+        timeline.stream()
+                .filter(item -> "current".equals(item.get("status")))
+                .filter(item -> {
+                    Object name = item.get("name");
+                    if (name == null) return true;
+                    String nameStr = name.toString().toLowerCase();
+                    // 排除导师资格申报、课题申报等教师专属事项
+                    return !nameStr.contains("导师资格") && !nameStr.contains("课题申报") && !nameStr.contains("资格申报");
+                })
+                .findFirst()
+                .ifPresent(node -> {
+                    Object days = node.get("daysRemaining");
+                    if (days instanceof Long && (Long) days <= 3) 
+                        reminders.add(reminder("error", node.get("name") + "将在 " + days + " 天后截止", "查看时间安排", "/selection/my"));
+                });
+        
         if (assigned) reminders.add(reminder("success", "导师与课题已确定，请及时关注后续毕业设计安排", "查看公示", "/selection/public"));
         if (reminders.isEmpty()) reminders.add(reminder("success", "当前暂无紧急待办，请持续关注系统进度", "查看可选课题", "/selection/available"));
         return reminders;

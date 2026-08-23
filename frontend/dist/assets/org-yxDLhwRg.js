@@ -1,1 +1,0 @@
-import{Q as e}from"./index-DVRinCXr.js";function o(){return e({url:"/org/tree",method:"get"})}function u(){return e({url:"/org/majors",method:"get"})}function n(r){return e({url:"/org",method:"post",data:r})}function g(r){return e({url:"/org",method:"put",data:r})}function a(r){return e({url:`/org/${r}`,method:"delete"})}export{u as a,n as c,a as d,o as g,g as u};

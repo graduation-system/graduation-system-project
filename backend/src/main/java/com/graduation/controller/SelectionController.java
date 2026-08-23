@@ -36,6 +36,30 @@ public class SelectionController {
         return R.ok(selectionService.getByStudentId(user.getId()));
     }
 
+    /**
+     * 学生分页查询自己的选择记录
+     */
+    @GetMapping("/my-page")
+    @PreAuthorize("hasAnyAuthority('STUDENT')")
+    public R<PageResult<StudentSelection>> mySelectionsPage(
+            @RequestParam(defaultValue = "1") Integer page,
+            @RequestParam(defaultValue = "10") Integer size,
+            @RequestParam(required = false) String topicName,
+            @RequestParam(required = false) String teacherName,
+            @RequestParam(required = false) String majorName,
+            @RequestParam(required = false) String selectionPhase,
+            @RequestParam(required = false) Integer volunteerOrder,
+            @RequestParam(required = false) Integer status,
+            @RequestParam(defaultValue = "createTime") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortOrder,
+            Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        PageResult<StudentSelection> result = selectionService.getByStudentIdPage(
+                user.getId(), topicName, teacherName, majorName, selectionPhase,
+                volunteerOrder, status, page, size, sortBy, sortOrder);
+        return R.ok(result);
+    }
+
     @GetMapping("/teacher/{teacherId}")
     @PreAuthorize("hasAnyAuthority('TEACHER')")
     public R<List<StudentSelection>> byTeacher(@PathVariable Long teacherId) {
@@ -126,11 +150,37 @@ public class SelectionController {
         return R.ok(topicService.getAvailableTopics(type, keyword));
     }
 
+    @GetMapping("/topics/available-page")
+    @PreAuthorize("hasAnyAuthority('STUDENT')")
+    public R<PageResult<ProjectTopic>> availableTopicsPage(
+            @RequestParam(defaultValue = "1") Integer page,
+            @RequestParam(defaultValue = "10") Integer size,
+            @RequestParam(required = false) String topicName,
+            @RequestParam(required = false) String primaryTargetMajorName,
+            @RequestParam(required = false) String topicType,
+            @RequestParam(required = false) Integer isEnterprise,
+            @RequestParam(required = false) String teacherName) {
+        return R.ok(topicService.getAvailableTopicsPage(topicName, primaryTargetMajorName, topicType, isEnterprise, teacherName, page, size));
+    }
+
     @GetMapping("/candidates")
     @PreAuthorize("hasAnyAuthority('TEACHER')")
-    public R<List<StudentSelectionVO>> candidates(Authentication auth) {
+    public R<PageResult<StudentSelectionVO>> candidates(
+            Authentication auth,
+            @RequestParam(required = false) String studentName,
+            @RequestParam(required = false) String studentNo,
+            @RequestParam(required = false) String topicName,
+            @RequestParam(required = false) Integer isDoubleInnovation,
+            @RequestParam(required = false) String selectionPhase,
+            @RequestParam(defaultValue = "1") Integer page,
+            @RequestParam(defaultValue = "10") Integer size,
+            @RequestParam(defaultValue = "createTime") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortOrder) {
         SysUser user = sysUserService.getByUsername(auth.getName());
-        return R.ok(selectionService.getCandidatesByTeacherId(user.getId()));
+        PageResult<StudentSelectionVO> result = selectionService.getCandidatesByTeacherIdPage(
+                user.getId(), studentName, studentNo, topicName, isDoubleInnovation, selectionPhase,
+                page, size, sortBy, sortOrder);
+        return R.ok(result);
     }
 
     @PutMapping("/confirm/{id}")

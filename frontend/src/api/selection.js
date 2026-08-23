@@ -4,6 +4,10 @@ export function getMySelections() {
   return request({ url: '/selection/my', method: 'get' })
 }
 
+export function getMySelectionsPage(params) {
+  return request({ url: '/selection/my-page', method: 'get', params })
+}
+
 export function getSelectionsByTeacher(teacherId) {
   return request({ url: `/selection/teacher/${teacherId}`, method: 'get' })
 }
@@ -24,8 +28,12 @@ export function getAvailableTopics(params) {
   return request({ url: '/selection/topics/available', method: 'get', params })
 }
 
-export function getCandidates() {
-  return request({ url: '/selection/candidates', method: 'get' })
+export function getAvailableTopicsPage(params) {
+  return request({ url: '/selection/topics/available-page', method: 'get', params })
+}
+
+export function getCandidates(params) {
+  return request({ url: '/selection/candidates', method: 'get', params })
 }
 
 export function confirmStudent(id) {

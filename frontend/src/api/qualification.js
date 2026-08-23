@@ -4,8 +4,8 @@ export function getQualificationPage(params) {
   return request({ url: '/qualification/page', method: 'get', params })
 }
 
-export function getMyQualifications() {
-  return request({ url: '/qualification/my', method: 'get' })
+export function getMyQualifications(params) {
+  return request({ url: '/qualification/my', method: 'get', params })
 }
 
 export function getQualificationList(params) {

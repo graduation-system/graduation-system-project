@@ -56,6 +56,19 @@ public class TopicController {
         return R.ok(topicService.getAvailableTopics(null, keyword));
     }
 
+    @GetMapping("/available-page")
+    @PreAuthorize("hasAnyAuthority('STUDENT')")
+    public R<PageResult<ProjectTopic>> availableTopicsPage(
+            @RequestParam(defaultValue = "1") Integer page,
+            @RequestParam(defaultValue = "10") Integer size,
+            @RequestParam(required = false) String topicName,
+            @RequestParam(required = false) String primaryTargetMajorName,
+            @RequestParam(required = false) String topicType,
+            @RequestParam(required = false) Integer isEnterprise,
+            @RequestParam(required = false) String teacherName) {
+        return R.ok(topicService.getAvailableTopicsPage(topicName, primaryTargetMajorName, topicType, isEnterprise, teacherName, page, size));
+    }
+
     @GetMapping("/approved-by-teacher")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
     public R<List<ProjectTopic>> approvedTopicsByTeacher(@RequestParam Long teacherId,
@@ -65,9 +78,49 @@ public class TopicController {
 
     @GetMapping("/my")
     @PreAuthorize("hasAnyAuthority('TEACHER')")
-    public R<List<ProjectTopic>> myTopics(Authentication auth) {
+    public R<PageResult<ProjectTopic>> myTopics(
+            @RequestParam(defaultValue = "1") long current,
+            @RequestParam(defaultValue = "10") long size,
+            @RequestParam(required = false) String topicName,
+            @RequestParam(required = false) Long primaryTargetMajorId,
+            @RequestParam(required = false) String topicType,
+            @RequestParam(required = false) Integer isEnterprise,
+            @RequestParam(required = false) String sortField,
+            @RequestParam(required = false) String sortOrder,
+            Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
-        return R.ok(topicService.getByTeacherId(user.getId()));
+        Page<ProjectTopic> page = new Page<>(current, size);
+        LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(ProjectTopic::getTeacherId, user.getId());
+        
+        // 查询条件
+        if (topicName != null && !topicName.isEmpty()) {
+            wrapper.like(ProjectTopic::getTopicName, topicName);
+        }
+        if (primaryTargetMajorId != null) {
+            wrapper.eq(ProjectTopic::getPrimaryTargetMajorId, primaryTargetMajorId);
+        }
+        if (topicType != null && !topicType.isEmpty()) {
+            wrapper.eq(ProjectTopic::getTopicType, topicType);
+        }
+        if (isEnterprise != null) {
+            wrapper.eq(ProjectTopic::getIsEnterprise, isEnterprise);
+        }
+        
+        // 排序
+        if (sortField != null && sortOrder != null) {
+            boolean ascending = "asc".equalsIgnoreCase(sortOrder);
+            switch (sortField) {
+                case "createTime" -> wrapper.orderBy(true, ascending, ProjectTopic::getCreateTime);
+                case "reviewTime" -> wrapper.orderBy(true, ascending, ProjectTopic::getReviewTime);
+                default -> wrapper.orderByDesc(ProjectTopic::getCreateTime);
+            }
+        } else {
+            wrapper.orderByDesc(ProjectTopic::getCreateTime);
+        }
+        
+        Page<ProjectTopic> result = topicService.page(page, wrapper);
+        return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
     }
 
     @GetMapping("/{id}")

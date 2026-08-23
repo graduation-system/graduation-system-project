@@ -2,6 +2,7 @@ package com.graduation.service.impl;
 
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.graduation.config.CacheHelper;
 import com.graduation.dto.TopicDTO;
@@ -14,6 +15,7 @@ import com.graduation.mapper.OperationLogMapper;
 import com.graduation.mapper.OrganizationMapper;
 import com.graduation.mapper.ProjectTopicMapper;
 import com.graduation.mapper.SysUserMapper;
+import com.graduation.result.PageResult;
 import com.graduation.service.ProjectTopicService;
 import com.graduation.service.TeacherQualificationService;
 import com.graduation.service.TimeNodeService;
@@ -83,6 +85,8 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         topic.setTopicType(dto.getTopicType());
         topic.setIsEnterprise(dto.getIsEnterprise());
         topic.setEnterpriseName(dto.getEnterpriseName());
+        topic.setEnterpriseAttachmentPath(dto.getEnterpriseAttachmentPath());
+        topic.setAttachmentPath(dto.getAttachmentPath());
         topic.setAbstractContent(dto.getAbstractContent());
         topic.setTechRoute(dto.getTechRoute());
         topic.setExpectedResult(dto.getExpectedResult());
@@ -152,6 +156,38 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         }
         wrapper.orderByDesc(ProjectTopic::getCreateTime);
         return list(wrapper);
+    }
+
+    @Override
+    public PageResult<ProjectTopic> getAvailableTopicsPage(String topicName, String primaryTargetMajorName,
+                                                            String topicType, Integer isEnterprise, String teacherName,
+                                                            Integer page, Integer size) {
+        LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(ProjectTopic::getStatus, 1);
+        
+        if (topicName != null && !topicName.isEmpty()) {
+            wrapper.like(ProjectTopic::getTopicName, topicName);
+        }
+        if (primaryTargetMajorName != null && !primaryTargetMajorName.isEmpty()) {
+            wrapper.like(ProjectTopic::getPrimaryTargetMajorName, primaryTargetMajorName);
+        }
+        if (topicType != null && !topicType.isEmpty()) {
+            wrapper.eq(ProjectTopic::getTopicType, topicType);
+        }
+        if (isEnterprise != null) {
+            wrapper.eq(ProjectTopic::getIsEnterprise, isEnterprise);
+        }
+        if (teacherName != null && !teacherName.isEmpty()) {
+            wrapper.like(ProjectTopic::getTeacherName, teacherName);
+        }
+        
+        wrapper.orderByDesc(ProjectTopic::getCreateTime);
+        
+        com.baomidou.mybatisplus.extension.plugins.pagination.Page<ProjectTopic> pageParam = 
+            new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size);
+        com.baomidou.mybatisplus.extension.plugins.pagination.Page<ProjectTopic> result = page(pageParam, wrapper);
+        
+        return new PageResult<>(result.getTotal(), result.getRecords(), result.getCurrent(), result.getSize());
     }
 
     @Override

@@ -3,6 +3,7 @@ package com.graduation.service;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.graduation.dto.SelectionDTO;
 import com.graduation.entity.StudentSelection;
+import com.graduation.result.PageResult;
 import com.graduation.vo.StudentSelectionVO;
 
 import java.util.List;
@@ -18,6 +19,13 @@ public interface StudentSelectionService extends IService<StudentSelection> {
      * 根据学生ID查询选择记录
      */
     List<StudentSelection> getByStudentId(Long studentId);
+
+    /**
+     * 分页查询学生的选择记录
+     */
+    PageResult<StudentSelection> getByStudentIdPage(Long studentId, String topicName, String teacherName,
+            String majorName, String selectionPhase, Integer volunteerOrder, Integer status,
+            Integer page, Integer size, String sortBy, String sortOrder);
 
     /**
      * 根据教师ID查询选择记录
@@ -43,6 +51,14 @@ public interface StudentSelectionService extends IService<StudentSelection> {
      * 查询某教师课题的候选学生列表
      */
     List<StudentSelectionVO> getCandidatesByTeacherId(Long teacherId);
+
+    /**
+     * 分页查询某教师课题的候选学生列表
+     */
+    PageResult<StudentSelectionVO> getCandidatesByTeacherIdPage(
+            Long teacherId, String studentName, String studentNo, String topicName,
+            Integer isDoubleInnovation, String selectionPhase,
+            Integer page, Integer size, String sortBy, String sortOrder);
 
     /**
      * 获取学生当前应处的阶段（PHASE1-PHASE4）

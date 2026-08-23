@@ -70,4 +70,96 @@
           AND id &lt;&gt; #{keepId}
           AND status = 0
     </update>
+    
+    <select id="countCandidatesByTeacherId" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM student_selection s
+        INNER JOIN project_topic p ON s.topic_id = p.id
+        LEFT JOIN sys_user u ON s.student_id = u.id
+        WHERE p.teacher_id = #{teacherId}
+          AND NOT EXISTS (
+              SELECT 1
+              FROM student_selection s2
+              INNER JOIN project_topic p2 ON s2.topic_id = p2.id
+              WHERE s2.student_id = s.student_id
+                AND p2.teacher_id = p.teacher_id
+                AND (
+                    (s2.status = 1 AND s.status &lt;&gt; 1)
+                    OR (s2.status = s.status AND s2.volunteer_order &lt; s.volunteer_order)
+                    OR (s2.status = s.status AND s2.volunteer_order = s.volunteer_order AND s2.id &gt; s.id)
+                )
+          )
+        <if test="studentName != null and studentName != ''">
+            AND s.student_name LIKE CONCAT('%', #{studentName}, '%')
+        </if>
+        <if test="studentNo != null and studentNo != ''">
+            AND s.student_no LIKE CONCAT('%', #{studentNo}, '%')
+        </if>
+        <if test="topicName != null and topicName != ''">
+            AND s.topic_name LIKE CONCAT('%', #{topicName}, '%')
+        </if>
+        <if test="isDoubleInnovation != null">
+            AND u.is_double_innovation = #{isDoubleInnovation}
+        </if>
+        <if test="selectionPhase != null and selectionPhase != ''">
+            AND s.selection_phase = #{selectionPhase}
+        </if>
+    </select>
+    
+    <select id="selectCandidatesByTeacherIdPage" resultType="com.graduation.vo.StudentSelectionVO">
+        SELECT s.id, s.student_id, s.student_name, s.student_no, s.grade, u.class_name AS className, s.major_id, s.major_name,
+               s.topic_id, s.topic_name, s.teacher_id, s.teacher_name, s.volunteer_order,
+               s.selection_phase, s.status, s.create_time, s.update_time,
+               u.is_double_innovation AS isDoubleInnovation
+        FROM student_selection s
+        INNER JOIN project_topic p ON s.topic_id = p.id
+        LEFT JOIN sys_user u ON s.student_id = u.id
+        WHERE p.teacher_id = #{teacherId}
+          AND NOT EXISTS (
+              SELECT 1
+              FROM student_selection s2
+              INNER JOIN project_topic p2 ON s2.topic_id = p2.id
+              WHERE s2.student_id = s.student_id
+                AND p2.teacher_id = p.teacher_id
+                AND (
+                    (s2.status = 1 AND s.status &lt;&gt; 1)
+                    OR (s2.status = s.status AND s2.volunteer_order &lt; s.volunteer_order)
+                    OR (s2.status = s.status AND s2.volunteer_order = s.volunteer_order AND s2.id &gt; s.id)
+                )
+          )
+        <if test="studentName != null and studentName != ''">
+            AND s.student_name LIKE CONCAT('%', #{studentName}, '%')
+        </if>
+        <if test="studentNo != null and studentNo != ''">
+            AND s.student_no LIKE CONCAT('%', #{studentNo}, '%')
+        </if>
+        <if test="topicName != null and topicName != ''">
+            AND s.topic_name LIKE CONCAT('%', #{topicName}, '%')
+        </if>
+        <if test="isDoubleInnovation != null">
+            AND u.is_double_innovation = #{isDoubleInnovation}
+        </if>
+        <if test="selectionPhase != null and selectionPhase != ''">
+            AND s.selection_phase = #{selectionPhase}
+        </if>
+        ORDER BY
+        <choose>
+            <when test="sortBy == 'grade'">
+                s.grade ${sortOrder}
+            </when>
+            <when test="sortBy == 'className'">
+                u.class_name ${sortOrder}
+            </when>
+            <when test="sortBy == 'volunteerOrder' or sortBy == 'volunteer_order'">
+                s.volunteer_order ${sortOrder}
+            </when>
+            <when test="sortBy == 'selectionPhase' or sortBy == 'selection_phase'">
+                s.selection_phase ${sortOrder}
+            </when>
+            <otherwise>
+                s.create_time ${sortOrder}
+            </otherwise>
+        </choose>
+        LIMIT #{offset}, #{size}
+    </select>
 </mapper>

@@ -57,9 +57,49 @@ public class QualificationController {
 
     @GetMapping("/my")
     @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
-    public R<List<TeacherQualification>> myQualifications(Authentication auth) {
+    public R<PageResult<TeacherQualification>> myQualifications(
+            @RequestParam(defaultValue = "1") long current,
+            @RequestParam(defaultValue = "10") long size,
+            @RequestParam(required = false) Long majorId,
+            @RequestParam(required = false) String researchDirection,
+            @RequestParam(required = false) String academicYear,
+            @RequestParam(required = false) String sortField,
+            @RequestParam(required = false) String sortOrder,
+            Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
-        return R.ok(qualificationService.getByTeacherId(user.getId()));
+        Page<TeacherQualification> page = new Page<>(current, size);
+        LambdaQueryWrapper<TeacherQualification> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(TeacherQualification::getTeacherId, user.getId());
+        if (majorId != null) {
+            wrapper.apply("FIND_IN_SET({0}, major_ids)", majorId);
+        }
+        if (researchDirection != null && !researchDirection.trim().isEmpty()) {
+            wrapper.like(TeacherQualification::getResearchDirection, researchDirection.trim());
+        }
+        if (academicYear != null && !academicYear.trim().isEmpty()) {
+            wrapper.eq(TeacherQualification::getAcademicYear, academicYear.trim());
+        }
+        // 排序逻辑
+        if (sortField != null && sortOrder != null) {
+            boolean isAsc = "asc".equalsIgnoreCase(sortOrder);
+            switch (sortField) {
+                case "academicYear":
+                    wrapper.orderBy(true, isAsc, TeacherQualification::getAcademicYear);
+                    break;
+                case "reviewTime":
+                    wrapper.orderBy(true, isAsc, TeacherQualification::getReviewTime);
+                    break;
+                case "createTime":
+                    wrapper.orderBy(true, isAsc, TeacherQualification::getCreateTime);
+                    break;
+                default:
+                    wrapper.orderByDesc(TeacherQualification::getCreateTime);
+            }
+        } else {
+            wrapper.orderByDesc(TeacherQualification::getCreateTime);
+        }
+        Page<TeacherQualification> result = qualificationService.page(page, wrapper);
+        return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
     }
 
     @PostMapping("/submit")
@@ -127,6 +167,11 @@ public class QualificationController {
         if (file.isEmpty()) {
             return R.fail("文件不能为空");
         }
+        // 检查文件大小（最大 30MB）
+        long maxSize = 30L * 1024 * 1024;
+        if (file.getSize() > maxSize) {
+            return R.fail("文件大小不能超过 30MB");
+        }
         String originalFilename = file.getOriginalFilename();
         String ext = "";
         if (originalFilename != null && originalFilename.contains(".")) {
@@ -139,7 +184,9 @@ public class QualificationController {
         log.info("[UPLOAD] 保存成功: exists={}", Files.exists(filePath));
         String downloadUrl = "/qualification/download/" + newFilename;
         log.info("[UPLOAD] 返回URL: {}", downloadUrl);
-        return R.ok(downloadUrl);
+        // 返回 JSON 格式：originalName|path
+        String result = originalFilename + "|" + downloadUrl;
+        return R.ok(result);
     }
 
     @GetMapping("/download/{filename}")

@@ -31,3 +31,15 @@ export function getDeptProgress() {
 export function getStudentDashboard() {
   return request({ url: '/dashboard/student', method: 'get' })
 }
+
+export function getStudentTimeline(params) {
+  return request({ url: '/dashboard/student/timeline', method: 'get', params })
+}
+
+export function getStudentReminders(params) {
+  return request({ url: '/dashboard/student/reminders', method: 'get', params })
+}
+
+export function getStudentActivities(params) {
+  return request({ url: '/dashboard/student/activities', method: 'get', params })
+}
