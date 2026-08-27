@@ -22,6 +22,7 @@ public class DoubleInnovationApplication {
     private String attachmentPath;
     private Integer status;
     private Long reviewerId;
+    private String reviewComment;
     private LocalDateTime reviewTime;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

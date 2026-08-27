@@ -2,6 +2,7 @@ package com.graduation.service.impl;
 
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.graduation.config.CacheHelper;
 import com.graduation.dto.SelectionDTO;
@@ -13,6 +14,7 @@ import com.graduation.mapper.OperationLogMapper;
 import com.graduation.mapper.ProjectTopicMapper;
 import com.graduation.mapper.StudentSelectionMapper;
 import com.graduation.mapper.SysUserMapper;
+import com.graduation.result.PageResult;
 import com.graduation.service.StudentSelectionService;
 import com.graduation.service.TimeNodeService;
 import lombok.RequiredArgsConstructor;
@@ -66,6 +68,26 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         List<VolunteerDTO> volunteers = dto.getVolunteers();
         if (volunteers == null || volunteers.isEmpty()) {
             throw new RuntimeException("至少选择一个志愿课题");
+        }
+
+        // 检查学生是否已经在当前阶段提交过志愿
+        List<StudentSelection> existingSelections = studentSelectionMapper.selectByStudentId(studentId);
+        List<StudentSelection> currentPhaseSelections = existingSelections.stream()
+                .filter(s -> currentPhase.equals(s.getSelectionPhase()))
+                .collect(java.util.stream.Collectors.toList());
+        
+        // 如果已提交且有待确认的志愿，不允许重复提交
+        boolean hasPendingInCurrentPhase = currentPhaseSelections.stream()
+                .anyMatch(s -> s.getStatus() == 0);
+        if (hasPendingInCurrentPhase) {
+            throw new RuntimeException("您已在当前阶段提交过志愿，请等待教师审核");
+        }
+        
+        // 如果已提交且已被录取，不允许重复提交
+        boolean hasConfirmedInCurrentPhase = currentPhaseSelections.stream()
+                .anyMatch(s -> s.getStatus() == 1);
+        if (hasConfirmedInCurrentPhase) {
+            throw new RuntimeException("您已在当前阶段被录取，无需重复提交");
         }
 
         List<VolunteerDTO> sortedVolunteers = new ArrayList<>(volunteers);
@@ -126,6 +148,49 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     @Cacheable(value = "mySelections", key = "#studentId")
     public List<StudentSelection> getByStudentId(Long studentId) {
         return baseMapper.selectByStudentId(studentId);
+    }
+
+    @Override
+    public PageResult<StudentSelection> getByStudentIdPage(Long studentId, String topicName, String teacherName,
+            String majorName, String selectionPhase, Integer volunteerOrder, Integer status,
+            Integer page, Integer size, String sortBy, String sortOrder) {
+        LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(StudentSelection::getStudentId, studentId);
+        
+        if (topicName != null && !topicName.trim().isEmpty()) {
+            wrapper.like(StudentSelection::getTopicName, topicName);
+        }
+        if (teacherName != null && !teacherName.trim().isEmpty()) {
+            wrapper.like(StudentSelection::getTeacherName, teacherName);
+        }
+        if (majorName != null && !majorName.trim().isEmpty()) {
+            wrapper.like(StudentSelection::getMajorName, majorName);
+        }
+        if (selectionPhase != null && !selectionPhase.isEmpty()) {
+            wrapper.eq(StudentSelection::getSelectionPhase, selectionPhase);
+        }
+        if (volunteerOrder != null) {
+            wrapper.eq(StudentSelection::getVolunteerOrder, volunteerOrder);
+        }
+        if (status != null) {
+            wrapper.eq(StudentSelection::getStatus, status);
+        }
+        
+        // 排序
+        if ("createTime".equals(sortBy)) {
+            if ("asc".equalsIgnoreCase(sortOrder)) {
+                wrapper.orderByAsc(StudentSelection::getCreateTime);
+            } else {
+                wrapper.orderByDesc(StudentSelection::getCreateTime);
+            }
+        } else {
+            wrapper.orderByDesc(StudentSelection::getCreateTime);
+        }
+        
+        Page<StudentSelection> pageObj = new Page<>(page, size);
+        Page<StudentSelection> result = page(pageObj, wrapper);
+        
+        return new PageResult<>(result.getTotal(), result.getRecords(), page, size);
     }
 
     @Override
@@ -267,6 +332,30 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         }
         return list;
     }
+
+    @Override
+    public PageResult<StudentSelectionVO> getCandidatesByTeacherIdPage(
+            Long teacherId, String studentName, String studentNo, String topicName,
+            Integer isDoubleInnovation, String selectionPhase,
+            Integer page, Integer size, String sortBy, String sortOrder) {
+        // 查询总数
+        Long total = baseMapper.countCandidatesByTeacherId(
+                teacherId, studentName, studentNo, topicName, isDoubleInnovation, selectionPhase);
+        
+        // 查询列表
+        int offset = (page - 1) * size;
+        List<StudentSelectionVO> list = baseMapper.selectCandidatesByTeacherIdPage(
+                teacherId, studentName, studentNo, topicName, isDoubleInnovation, selectionPhase,
+                offset, size, sortBy, sortOrder);
+        
+        // 设置当前阶段
+        for (StudentSelectionVO vo : list) {
+            vo.setCurrentPhase(getCurrentPhase(vo.getStudentId()));
+        }
+        
+        return new PageResult<>(total, list, page, size);
+    }
+
 
     @Override
     @Cacheable(value = "myPhase", key = "'current_' + #studentId")

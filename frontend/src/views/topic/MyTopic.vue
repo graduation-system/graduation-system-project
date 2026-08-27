@@ -2,14 +2,31 @@
   <el-card shadow="never">
     <template #header>
       <div class="card-header">
-        <span>提交课题申报</span>
-        <el-button type="primary" @click="handleReset" :disabled="!topicAllowed">{{ topicAllowed ? '新建课题' : topicTip }}</el-button>
+        <span>我的课题</span>
       </div>
     </template>
 
-    <el-alert v-if="!topicAllowed" :title="topicTip" type="warning" :closable="false" style="margin-bottom:16px;" />
+    <!-- 搜索栏 -->
+    <div class="search-bar">
+      <el-input v-model="searchForm.topicName" placeholder="课题名称" clearable style="width: 200px;" />
+      <el-select v-model="searchForm.primaryTargetMajorId" placeholder="主要面向专业" clearable style="width: 180px;">
+        <el-option v-for="item in majors" :key="item.id" :label="item.name" :value="item.id" />
+      </el-select>
+      <el-select v-model="searchForm.topicType" placeholder="类型" clearable style="width: 140px;">
+        <el-option label="工程设计" value="DESIGN" />
+        <el-option label="理论研究" value="THEORY" />
+        <el-option label="应用开发" value="APPLICATION" />
+        <el-option label="其他" value="OTHER" />
+      </el-select>
+      <el-select v-model="searchForm.isEnterprise" placeholder="校企协同" clearable style="width: 120px;">
+        <el-option label="是" :value="1" />
+        <el-option label="否" :value="0" />
+      </el-select>
+      <el-button type="primary" @click="handleSearch">查询</el-button>
+      <el-button @click="handleReset">重置</el-button>
+    </div>
 
-    <el-table :data="tableData" stripe border v-loading="loading">
+    <el-table :data="tableData" stripe border v-loading="loading" @sort-change="handleSortChange">
       <el-table-column prop="topicCode" label="课题编号" width="130" />
       <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
       <el-table-column prop="primaryTargetMajorName" label="主要面向专业" width="150" />
@@ -26,13 +43,37 @@
         <template #default="{ row }"><el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag></template>
       </el-table-column>
       <el-table-column prop="rejectReason" label="驳回原因" show-overflow-tooltip />
+      <el-table-column label="课题文件" width="140">
+        <template #default="{ row }">
+          <div v-if="getAttachmentList(row.attachmentPath).length > 0" class="attachment-list">
+            <div v-for="(file, idx) in getAttachmentList(row.attachmentPath)" :key="idx" class="attachment-item">
+              <span class="file-name">{{ file.name }}</span>
+              <el-button type="primary" link size="small" @click="handleFileAction(file.name, file.path)">查看</el-button>
+            </div>
+          </div>
+          <span v-else style="color:#c0c4cc">无</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="企业文件" width="140">
+        <template #default="{ row }">
+          <div v-if="row.isEnterprise === 1 && getAttachmentList(row.enterpriseAttachmentPath).length > 0" class="attachment-list">
+            <div v-for="(file, idx) in getAttachmentList(row.enterpriseAttachmentPath)" :key="idx" class="attachment-item">
+              <span class="file-name">{{ file.name }}</span>
+              <el-button type="primary" link size="small" @click="handleFileAction(file.name, file.path)">查看</el-button>
+            </div>
+          </div>
+          <span v-else style="color:#c0c4cc">无</span>
+        </template>
+      </el-table-column>
       <el-table-column label="示例文件" width="100">
         <template #default="{ row }">
-          <el-button v-if="row.rejectAttachmentPath" type="primary" link @click="handlePreview(row.rejectAttachmentPath)">查看</el-button>
+          <el-button v-if="row.rejectAttachmentPath" type="primary" link @click="handleFileAction(row.rejectAttachmentPath.split('/').pop(), row.rejectAttachmentPath)">查看</el-button>
           <span v-else style="color:#c0c4cc">无</span>
         </template>
       </el-table-column>
       <el-table-column prop="selectedCount" label="已选人数" width="90" />
+      <el-table-column prop="createTime" label="提交时间" width="170" sortable="custom" />
+      <el-table-column prop="reviewTime" label="审核时间" width="170" sortable="custom" />
       <el-table-column label="操作" width="180" fixed="right">
         <template #default="{ row }">
           <el-button type="primary" link @click="handleDetail(row)">查看</el-button>
@@ -40,6 +81,20 @@
         </template>
       </el-table-column>
     </el-table>
+    
+    <!-- 分页 -->
+    <div class="pagination-container">
+      <el-pagination
+        v-model:current-page="pagination.current"
+        v-model:page-size="pagination.size"
+        :page-sizes="[10, 20, 50, 100]"
+        :total="pagination.total"
+        layout="total, sizes, prev, pager, next, jumper"
+        @size-change="handleSizeChange"
+        @current-change="handleCurrentChange"
+      />
+    </div>
+    
     <el-empty v-if="!loading && tableData.length === 0" description="暂无课题" />
   </el-card>
 
@@ -83,10 +138,10 @@ import { reactive, ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatTopicType } from '@/utils/topicType'
 import { getMajors } from '@/api/org'
-import { getMyTopics, submitTopic, withdrawTopic } from '@/api/topic'
+import { getMyTopics, withdrawTopic } from '@/api/topic'
 import FilePreviewDialog from '@/components/FilePreviewDialog.vue'
-import { checkAction } from '@/api/timenode'
 import { getMyQualifications } from '@/api/qualification'
+import request from '@/api/request'
 
 const loading = ref(false)
 const tableData = ref([])
@@ -95,11 +150,27 @@ const previewFilePath = ref('')
 const majors = ref([])
 const qualifiedMajors = ref([])
 const dialogVisible = ref(false)
-const dialogTitle = ref('新建课题')
+const dialogTitle = ref('课题详情')
 const formRef = ref(null)
-const topicAllowed = ref(true)
-const topicTip = ref('')
 const isDetail = ref(false)
+
+const searchForm = reactive({
+  topicName: '',
+  primaryTargetMajorId: null,
+  topicType: '',
+  isEnterprise: null
+})
+
+const pagination = reactive({
+  current: 1,
+  size: 10,
+  total: 0
+})
+
+const sortParams = reactive({
+  sortField: null,
+  sortOrder: null
+})
 
 const formData = reactive({
   id: null, topicName: '', targetMajorIds: [], primaryTargetMajorId: null,
@@ -120,37 +191,118 @@ const rules = {
 function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger', 3: 'info' }[s] || 'info' }
 function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过', 3: '已撤销' }[s] || '未知' }
 
-async function checkTimeNode() {
+function getAttachmentList(path) {
+  if (!path) return []
   try {
-    const res = await checkAction('topic_submit')
-    topicAllowed.value = !!res.allowed
-    topicTip.value = res.allowed ? '' : '课题申报尚未开放'
-  } catch (e) { topicAllowed.value = true }
+    const arr = JSON.parse(path)
+    return Array.isArray(arr) ? arr.map(f => ({ name: f.originalName || f.name || '未知文件', path: f.path || f })) : []
+  } catch (e) {
+    if (path.startsWith('/')) return [{ name: path.split('/').pop() || '附件', path: path }]
+    return []
+  }
 }
+
+function handlePreview(path) { previewFilePath.value = path; previewVisible.value = true }
+
+function handleFileAction(filename, path) {
+  const ext = filename.split('.').pop().toLowerCase()
+  if (ext === 'pdf') {
+    handlePreview(path)
+  } else {
+    ElMessageBox.confirm('该文件需要下载查看，是否立即下载？', '提示', {
+      confirmButtonText: '下载',
+      cancelButtonText: '取消',
+      type: 'info'
+    }).then(() => {
+      downloadFile(path, filename)
+    }).catch(() => {})
+  }
+}
+
+async function downloadFile(path, filename) {
+  try {
+    const res = await request({ url: path, method: 'get', responseType: 'blob' })
+    const url = URL.createObjectURL(res)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    ElMessage.error('下载失败')
+  }
+}
+
 async function loadData() {
   loading.value = true
-  try { tableData.value = await getMyTopics() } catch (e) { /* silent */ } finally { loading.value = false }
-}
-async function loadQualifiedMajors() {
   try {
-    const [allMajors, quals] = await Promise.all([getMajors(), getMyQualifications()])
-    majors.value = allMajors || []
-    const approvedNames = new Set((quals || []).filter(q => q.status === 1).flatMap(q => String(q.majorNames || '').split(',').filter(Boolean)))
-    qualifiedMajors.value = majors.value.filter(major => approvedNames.has(major.name))
+    const params = {
+      current: pagination.current,
+      size: pagination.size,
+      ...searchForm,
+      ...sortParams
+    }
+    const res = await getMyTopics(params)
+    tableData.value = res.records || []
+    pagination.total = res.total || 0
+  } catch (e) { /* silent */ }
+  finally { loading.value = false }
+}
+
+async function loadMajors() {
+  try {
+    majors.value = await getMajors()
   } catch (e) { /* silent */ }
 }
-async function loadAllData() { await Promise.all([loadData(), loadQualifiedMajors(), checkTimeNode()]) }
 
-function resetForm() {
-  Object.assign(formData, { id: null, topicName: '', targetMajorIds: [], primaryTargetMajorId: null, topicType: 'APPLICATION', isEnterprise: false, enterpriseName: '', abstractContent: '', techRoute: '', expectedResult: '' })
+async function loadQualifiedMajors() {
+  try {
+    const qualsResult = await getMyQualifications()
+    const quals = qualsResult?.records || qualsResult || []
+    const approvedNames = new Set(quals.filter(q => q.status === 1).flatMap(q => String(q.majorNames || '').split(',').filter(Boolean)))
+    qualifiedMajors.value = (majors.value || []).filter(major => approvedNames.has(major.name))
+  } catch (e) { /* silent */ }
 }
+
+function handleSearch() {
+  pagination.current = 1
+  loadData()
+}
+
 function handleReset() {
-  if (!topicAllowed.value) return ElMessage.warning(topicTip.value)
-  resetForm()
-  isDetail.value = false
-  dialogTitle.value = '新建课题'
-  dialogVisible.value = true
+  Object.assign(searchForm, {
+    topicName: '',
+    primaryTargetMajorId: null,
+    topicType: '',
+    isEnterprise: null
+  })
+  sortParams.sortField = null
+  sortParams.sortOrder = null
+  pagination.current = 1
+  loadData()
 }
+
+function handleSortChange({ prop, order }) {
+  if (order) {
+    sortParams.sortField = prop
+    sortParams.sortOrder = order === 'ascending' ? 'asc' : 'desc'
+  } else {
+    sortParams.sortField = null
+    sortParams.sortOrder = null
+  }
+  loadData()
+}
+
+function handleSizeChange(size) {
+  pagination.size = size
+  loadData()
+}
+
+function handleCurrentChange(current) {
+  pagination.current = current
+  loadData()
+}
+
 function handleTargetMajorsChange(ids) {
   if (formData.primaryTargetMajorId && !ids.includes(formData.primaryTargetMajorId)) {
     formData.targetMajorIds = [...ids, formData.primaryTargetMajorId]
@@ -158,11 +310,13 @@ function handleTargetMajorsChange(ids) {
   }
   if (!formData.primaryTargetMajorId) formData.primaryTargetMajorId = ids[0] || null
 }
+
 function handlePrimaryTargetMajorChange(majorId) {
   if (majorId && !formData.targetMajorIds.includes(majorId)) {
     formData.targetMajorIds = [...formData.targetMajorIds, majorId]
   }
 }
+
 function handleDetail(row) {
   Object.assign(formData, {
     id: row.id, topicName: row.topicName,
@@ -176,22 +330,6 @@ function handleDetail(row) {
   dialogTitle.value = '课题详情'
   dialogVisible.value = true
 }
-async function handleSubmit() {
-  const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
-  if (formData.abstractContent.length < 200) return ElMessage.warning('研究内容摘要不少于200字')
-  const payload = { ...formData, targetMajorIds: formData.targetMajorIds.join(','), isEnterprise: formData.isEnterprise ? 1 : 0 }
-  try {
-    await submitTopic(payload)
-    ElMessage.success('提交成功')
-    dialogVisible.value = false
-    await loadData()
-  } catch (e) { /* silent */ }
-}
-function handlePreview(path) {
-  previewFilePath.value = path
-  previewVisible.value = true
-}
 
 async function handleWithdraw(row) {
   try {
@@ -202,9 +340,18 @@ async function handleWithdraw(row) {
   } catch (e) { /* cancelled or failed */ }
 }
 
-onMounted(loadAllData)
+onMounted(() => {
+  loadMajors()
+  loadQualifiedMajors()
+  loadData()
+})
 </script>
 
 <style scoped lang="scss">
 .card-header { display:flex; justify-content:space-between; align-items:center; font-weight:600; font-size:16px; }
+.search-bar { display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap; align-items:center; }
+.pagination-container { display:flex; justify-content:center; margin-top:20px; }
+.attachment-list { display:flex; flex-direction:column; gap:4px; }
+.attachment-item { display:flex; align-items:center; gap:8px; }
+.file-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#606266; }
 </style>

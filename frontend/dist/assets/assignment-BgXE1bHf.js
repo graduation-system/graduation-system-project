@@ -1,1 +1,0 @@
-import{Q as t}from"./index-BcB3u1lk.js";function s(n){return t({url:"/assignment/page",method:"get",params:n})}function a(n){return t({url:"/assignment/manual",method:"post",params:n})}function r(){return t({url:"/assignment/publicize",method:"post"})}export{s as g,a as m,r as p};

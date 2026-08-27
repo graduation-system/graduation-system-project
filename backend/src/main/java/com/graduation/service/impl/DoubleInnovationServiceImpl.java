@@ -76,6 +76,7 @@ public class DoubleInnovationServiceImpl extends ServiceImpl<DoubleInnovationApp
         }
         app.setStatus(status);
         app.setReviewerId(reviewerId);
+        app.setReviewComment(reason);
         app.setReviewTime(LocalDateTime.now());
         applicationMapper.updateById(app);
 

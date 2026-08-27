@@ -152,7 +152,8 @@ const menuList = computed(() => {
       { path: '/selection/available', title: '可选课题', icon: Search },
       { path: '/selection/my', title: '我的结果', icon: List },
       { path: '/selection/public', title: '公示查看', icon: DocumentChecked },
-      { path: '/selection/apply-double', title: '申请双创立项', icon: Plus }
+      { path: '/selection/apply-double', title: '申请双创立项', icon: Plus },
+      { path: '/selection/double-history', title: '申请历史', icon: Document }
     )
   }
 

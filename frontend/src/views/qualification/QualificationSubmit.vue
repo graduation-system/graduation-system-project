@@ -37,16 +37,23 @@
           :show-file-list="false"
           accept=".pdf,.doc,.docx"
           :disabled="!qualAllowed"
+          multiple
         >
           <el-button type="primary" :loading="uploading">
-            {{ formData.attachmentPath ? '重新上传' : '上传附件' }}
+            上传附件
           </el-button>
         </el-upload>
-        <div v-if="formData.attachmentPath" style="font-size: 12px; color: #67c23a; margin-top: 4px;">
-          已上传附件
+        <div v-if="fileList.length > 0" style="margin-top: 8px;">
+          <div v-for="(file, index) in fileList" :key="index" style="display: flex; align-items: center; margin-bottom: 4px;">
+            <el-icon style="margin-right: 4px; color: #67c23a;"><Document /></el-icon>
+            <span style="font-size: 13px; color: #606266; flex: 1;">{{ file.name }}</span>
+            <el-button type="danger" size="small" text @click="removeFile(index)">
+              <el-icon><Delete /></el-icon>
+            </el-button>
+          </div>
         </div>
         <div style="font-size: 12px; color: #909399; margin-top: 4px;">
-          支持 PDF、Word 文档，最大 10MB
+          支持 PDF、Word 文档，最大 30MB，可上传多个文件
         </div>
       </el-form-item>
       <el-form-item label="申报学年">
@@ -62,6 +69,7 @@
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Document, Delete } from '@element-plus/icons-vue'
 import { getMajors } from '@/api/org'
 import { submitQualification } from '@/api/qualification'
 import { useUserStore } from '@/stores/user'
@@ -78,6 +86,7 @@ const qualTip = ref('')
 const currentAcademicYear = `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`
 
 const formData = reactive({ majorIds: [], researchDirection: '', guidanceHistory: '', researchAchievements: '', attachmentPath: '' })
+const fileList = ref([])
 
 const rules = {
   majorIds: [{ required: true, type: 'array', min: 1, message: '请至少选择一个申报专业', trigger: 'change' }],
@@ -91,9 +100,9 @@ const uploadHeaders = computed(() => {
 })
 
 function beforeUpload(file) {
-  const maxSize = 10 * 1024 * 1024
+  const maxSize = 30 * 1024 * 1024
   if (file.size > maxSize) {
-    ElMessage.error('文件大小不能超过 10MB')
+    ElMessage.error('文件大小不能超过 30MB')
     return false
   }
   const allowed = ['.pdf', '.doc', '.docx']
@@ -107,8 +116,17 @@ function beforeUpload(file) {
 
 function handleUploadSuccess(response) {
   if (response.code === 200) {
-    formData.attachmentPath = response.data
-    ElMessage.success('上传成功')
+    const data = response.data
+    const parts = data.split('|')
+    if (parts.length === 2) {
+      fileList.value.push({
+        name: parts[0],
+        path: parts[1]
+      })
+      ElMessage.success('上传成功')
+    } else {
+      ElMessage.error('上传返回数据格式错误')
+    }
   } else {
     ElMessage.error(response.msg || '上传失败')
   }
@@ -118,6 +136,10 @@ function handleUploadSuccess(response) {
 function handleUploadError() {
   ElMessage.error('上传失败，请重试')
   uploading.value = false
+}
+
+function removeFile(index) {
+  fileList.value.splice(index, 1)
 }
 
 async function loadData() {
@@ -147,7 +169,15 @@ async function handleSubmit() {
   if (!valid) return
   submitting.value = true
   try {
-    await submitQualification({ ...formData, majorIds: formData.majorIds.join(',') })
+    const attachmentData = fileList.value.map(f => ({
+      originalName: f.name,
+      path: f.path
+    }))
+    await submitQualification({ 
+      ...formData, 
+      majorIds: formData.majorIds.join(','),
+      attachmentPath: attachmentData.length > 0 ? JSON.stringify(attachmentData) : ''
+    })
     ElMessage.success('申报提交成功')
   } catch (e) { /* silent */ } finally { submitting.value = false }
 }

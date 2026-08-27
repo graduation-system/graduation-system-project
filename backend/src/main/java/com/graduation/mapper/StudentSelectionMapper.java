@@ -23,4 +23,24 @@ public interface StudentSelectionMapper extends BaseMapper<StudentSelection> {
     int countDistinctSelectedStudentsByMajor(@Param("majorIds") List<Long> majorIds);
     int confirmStudent(@Param("id") Long studentSelectionId,@Param("teacherId") Long teacherId);
     int rejectOtherPendingByStudentId(@Param("studentId") Long studentId, @Param("keepId") Long keepId);
+    
+    Long countCandidatesByTeacherId(
+            @Param("teacherId") Long teacherId,
+            @Param("studentName") String studentName,
+            @Param("studentNo") String studentNo,
+            @Param("topicName") String topicName,
+            @Param("isDoubleInnovation") Integer isDoubleInnovation,
+            @Param("selectionPhase") String selectionPhase);
+    
+    List<StudentSelectionVO> selectCandidatesByTeacherIdPage(
+            @Param("teacherId") Long teacherId,
+            @Param("studentName") String studentName,
+            @Param("studentNo") String studentNo,
+            @Param("topicName") String topicName,
+            @Param("isDoubleInnovation") Integer isDoubleInnovation,
+            @Param("selectionPhase") String selectionPhase,
+            @Param("offset") int offset,
+            @Param("size") int size,
+            @Param("sortBy") String sortBy,
+            @Param("sortOrder") String sortOrder);
 }

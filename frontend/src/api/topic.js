@@ -8,6 +8,10 @@ export function getApprovedTopics(params) {
   return request({ url: '/topic/approved', method: 'get', params })
 }
 
+export function getAvailableTopicsPage(params) {
+  return request({ url: '/topic/available-page', method: 'get', params })
+}
+
 export function getApprovedTopicsByTeacher(teacherId, keyword) {
   return request({
     url: '/topic/approved-by-teacher',
@@ -16,8 +20,8 @@ export function getApprovedTopicsByTeacher(teacherId, keyword) {
   })
 }
 
-export function getMyTopics() {
-  return request({ url: '/topic/my', method: 'get' })
+export function getMyTopics(params) {
+  return request({ url: '/topic/my', method: 'get', params })
 }
 
 export function getTopicById(id) {

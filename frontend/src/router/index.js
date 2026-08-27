@@ -24,7 +24,7 @@ const routes = [
       { path: 'qualification/review', component: () => import('@/views/qualification/QualificationReview.vue'), meta: { title: '资质审核', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] } },
       { path: 'qualification/double-review', component: () => import('@/views/DoubleInnovationReview.vue'), meta: { title: '双创立项审核', roles: ['COLLEGE_ADMIN'] } },
       // 课题申报
-      { path: 'topic/submit', component: () => import('@/views/topic/MyTopic.vue'), meta: { title: '提交课题', roles: ['TEACHER'] } },
+      { path: 'topic/submit', component: () => import('@/views/topic/TopicSubmit.vue'), meta: { title: '提交课题', roles: ['TEACHER'] } },
       { path: 'topic/my', component: () => import('@/views/topic/MyTopic.vue'), meta: { title: '我的课题', roles: ['TEACHER'] } },
       { path: 'topic/review', component: () => import('@/views/topic/TopicReview.vue'), meta: { title: '课题审核', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] } },
       // 学生选题
@@ -32,6 +32,7 @@ const routes = [
       { path: 'selection/available', component: () => import('@/views/selection/TopicList.vue'), meta: { title: '可选课题', roles: ['STUDENT'] } },
       { path: 'selection/public', component: () => import('@/views/selection/PublicView.vue'), meta: { title: '公示查看', roles: ['STUDENT'] } },
       { path: 'selection/apply-double', component: () => import('@/views/DoubleInnovationApply.vue'), meta: { title: '申请双创立项', roles: ['STUDENT'] } },
+      { path: 'selection/double-history', component: () => import('@/views/DoubleInnovationHistory.vue'), meta: { title: '申请历史', roles: ['STUDENT'] } },
       // 教师学生管理
       { path: 'selection/my-students', component: () => import('@/views/selection/MyStudents.vue'), meta: { title: '我的学生', roles: ['TEACHER'] } },
       // 导师分配
