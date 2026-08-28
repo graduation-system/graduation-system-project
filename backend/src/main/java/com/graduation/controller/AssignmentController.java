@@ -79,8 +79,8 @@ public class AssignmentController {
                                                    @RequestParam(defaultValue = "desc") String sortOrder,
                                                    @RequestParam(required = false) String className,
                                                    @RequestParam(required = false) String topicName,
-                                                   @RequestParam(required = false) String primaryTargetMajorName) {
-        List<Map<String, Object>> allRecords = assignmentMapper.selectAssignmentPage(grade, phase, status, studentName, studentNo, teacherName, startTime, endTime, sortField, sortOrder, className, topicName, primaryTargetMajorName);
+                                                   @RequestParam(required = false) String targetMajorName) {
+        List<Map<String, Object>> allRecords = assignmentMapper.selectAssignmentPage(grade, phase, status, studentName, studentNo, teacherName, startTime, endTime, sortField, sortOrder, className, topicName, targetMajorName);
 
         log.info("[ASSIGN_PAGE] current={}, size={}, grade='{}', phase='{}', name='{}', no='{}', allRecords.size()={}",
                 current, size, grade, phase, studentName, studentNo, allRecords.size());
@@ -120,7 +120,7 @@ public class AssignmentController {
      */
     @GetMapping("/student-page")
     @PreAuthorize("hasAnyAuthority('STUDENT')")
-    @Cacheable(value = "assignmentStudentPage", key = "new org.springframework.cache.interceptor.SimpleKey(#current, #size, #grade, #phase, #status, #studentName, #studentNo, #className, #topicName, #primaryTargetMajorName, #teacherName, #sortField, #sortOrder)")
+    @Cacheable(value = "assignmentStudentPage", key = "new org.springframework.cache.interceptor.SimpleKey(#current, #size, #grade, #phase, #status, #studentName, #studentNo, #className, #topicName, #targetMajorName, #teacherName, #sortField, #sortOrder)")
     public R<PageResult<Map<String, Object>>> studentPage(@RequestParam(defaultValue = "1") long current,
                                                            @RequestParam(defaultValue = "10") long size,
                                                            @RequestParam(required = false) String grade,
@@ -130,11 +130,11 @@ public class AssignmentController {
                                                            @RequestParam(required = false) String studentNo,
                                                            @RequestParam(required = false) String className,
                                                            @RequestParam(required = false) String topicName,
-                                                           @RequestParam(required = false) String primaryTargetMajorName,
+                                                           @RequestParam(required = false) String targetMajorName,
                                                            @RequestParam(required = false) String teacherName,
                                                            @RequestParam(defaultValue = "createTime") String sortField,
                                                            @RequestParam(defaultValue = "desc") String sortOrder) {
-        List<Map<String, Object>> allRecords = assignmentMapper.selectAssignmentPage(grade, phase, status, studentName, studentNo, teacherName, null, null, sortField, sortOrder, className, topicName, primaryTargetMajorName);
+        List<Map<String, Object>> allRecords = assignmentMapper.selectAssignmentPage(grade, phase, status, studentName, studentNo, teacherName, null, null, sortField, sortOrder, className, topicName, targetMajorName);
 
         long total = allRecords.size();
         int fromIndex = (int) ((current - 1) * size);
@@ -153,12 +153,6 @@ public class AssignmentController {
         return R.ok(new PageResult<>(total, records, current, size));
     }
 
-    @PostMapping("/auto-assign")
-    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
-    public R<Void> autoAssign() {
-        assignmentService.autoAssign();
-        return R.ok();
-    }
 
     @PostMapping("/manual")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")

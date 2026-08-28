@@ -128,7 +128,8 @@ function handleSearch() { pagination.current = 1; loadData() }
 
 function handleSort({ prop, order }) { pagination.sortField = prop || 'createTime'; pagination.sortOrder = order === 'ascending' ? 'asc' : 'desc'; handleSearch() }
 
-function onSizeChange() {
+function onSizeChange(size) {
+  pagination.size = size
   pagination.current = 1
   loadData()
 }

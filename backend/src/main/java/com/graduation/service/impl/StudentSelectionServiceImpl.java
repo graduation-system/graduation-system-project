@@ -12,6 +12,7 @@ import com.graduation.vo.StudentSelectionVO;
 import com.graduation.mapper.MentorAssignmentMapper;
 import com.graduation.mapper.OperationLogMapper;
 import com.graduation.mapper.ProjectTopicMapper;
+import com.graduation.mapper.OrganizationMapper;
 import com.graduation.mapper.StudentSelectionMapper;
 import com.graduation.mapper.SysUserMapper;
 import com.graduation.result.PageResult;
@@ -40,6 +41,7 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     private final MentorAssignmentMapper assignmentMapper;
     private final SysUserMapper sysUserMapper;
     private final ProjectTopicMapper projectTopicMapper;
+    private final OrganizationMapper organizationMapper;
     private final TimeNodeService timeNodeService;
     private final CacheHelper cacheHelper;
     private final StudentSelectionMapper studentSelectionMapper;
@@ -68,6 +70,16 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         List<VolunteerDTO> volunteers = dto.getVolunteers();
         if (volunteers == null || volunteers.isEmpty()) {
             throw new RuntimeException("至少选择一个志愿课题");
+        }
+        if (volunteers.size() > 4) {
+            throw new RuntimeException("最多只能选择4个志愿课题");
+        }
+        long distinctTopicCount = volunteers.stream()
+                .filter(v -> v != null && v.getTopicId() != null)
+                .map(VolunteerDTO::getTopicId)
+                .distinct().count();
+        if (distinctTopicCount != volunteers.size()) {
+            throw new RuntimeException("志愿课题不能重复，且课题不能为空");
         }
 
         // 检查学生是否已经在当前阶段提交过志愿
@@ -102,14 +114,18 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             if (topic.getStatus() != 1) {
                 throw new RuntimeException("课题未审核通过，无法选择: " + topic.getTopicName());
             }
+            if (!isTopicVisibleToStudent(topic, student)) {
+                throw new RuntimeException("您不符合该课题的面向专业或年级要求: " + topic.getTopicName());
+            }
 
             StudentSelection selection = new StudentSelection();
             selection.setStudentId(studentId);
             selection.setStudentName(student.getRealName());
             selection.setStudentNo(student.getUsername());
             selection.setGrade(student.getGrade());
-            selection.setMajorId(topic.getPrimaryTargetMajorId());
-            selection.setMajorName(topic.getPrimaryTargetMajorName());
+            selection.setMajorId(student.getOrgId());
+            Organization studentMajor = organizationMapper.selectById(student.getOrgId());
+            selection.setMajorName(studentMajor != null ? studentMajor.getName() : "");
             selection.setTopicId(vol.getTopicId());
             selection.setTopicName(topic.getTopicName());
             selection.setTeacherId(topic.getTeacherId());
@@ -142,6 +158,21 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
 
         log.info("学生提交志愿选择, studentId={}, phase={}, count={}", studentId, currentPhase, selections.size());
         saveOperationLog(studentId, student.getRealName(), "志愿选择", "提交" + selections.size() + "个志愿选择(阶段:" + currentPhase + ")", "STUDENT_SELECTION", studentId);
+    }
+
+    private boolean isTopicVisibleToStudent(ProjectTopic topic, SysUser student) {
+        if (student.getOrgId() == null || student.getGrade() == null || student.getGrade().isBlank()) {
+            return false;
+        }
+        boolean majorMatched = topic.getTargetMajorIds() != null
+                && !topic.getTargetMajorIds().isBlank()
+                && java.util.Arrays.stream(topic.getTargetMajorIds().split(","))
+                .map(String::trim)
+                .anyMatch(String.valueOf(student.getOrgId())::equals);
+        boolean gradeMatched = topic.getTargetGrade() != null
+                && !topic.getTargetGrade().isBlank()
+                && student.getGrade().trim().equals(topic.getTargetGrade().trim());
+        return majorMatched && gradeMatched;
     }
 
     @Override
@@ -242,6 +273,21 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             throw new RuntimeException("该学生已有导师分配，无法重复确认");
         }
 
+        // 锁定课题行：同一课题的两个教师确认请求会串行执行，保证课题最终只录取一名学生。
+        ProjectTopic topic = projectTopicMapper.selectByIdForUpdate(selection.getTopicId());
+        if (topic == null || !Objects.equals(topic.getTeacherId(), teacherId)) {
+            throw new RuntimeException("课题不存在或不属于当前教师");
+        }
+        if (baseMapper.countByTopicId(selection.getTopicId()) > 0) {
+            throw new RuntimeException("该课题已录取其他学生，无法重复确认");
+        }
+        List<MentorAssignment> topicAssignments = assignmentMapper.selectByTopicIdForUpdate(selection.getTopicId());
+        boolean topicAlreadyAssigned = topicAssignments.stream()
+                .anyMatch(item -> item.getStatus() != null && item.getStatus() >= 1 && item.getStatus() <= 3);
+        if (topicAlreadyAssigned) {
+            throw new RuntimeException("该课题已完成导师分配，无法重复确认");
+        }
+
         int currentCount = baseMapper.countByTeacherId(teacherId);
         if (currentCount >= 8) {
             throw new RuntimeException("该教师已达到最大指导学生数量上限(8人)");
@@ -252,8 +298,9 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             throw new RuntimeException("该学生已被其他老师录取或状态已变更");
         }
 
-        // 当前志愿录取后，同一学生其他待确认志愿自动失效，保留完整志愿历史。
+        // 当前志愿录取后：该学生的其他志愿、该课题被其他学生提交的待确认志愿都自动失效，保留完整历史。
         studentSelectionMapper.rejectOtherPendingByStudentId(studentId, studentSelectionId);
+        studentSelectionMapper.rejectOtherPendingByTopicId(selection.getTopicId(), studentSelectionId);
 
         MentorAssignment assignment = new MentorAssignment();
         assignment.setStudentId(selection.getStudentId());
@@ -270,10 +317,12 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         assignment.setIsPublicized(0);
         assignmentMapper.insert(assignment);
 
+        updateSelectedCount(selection.getTopicId());
         Set<Long> affectedTeacherIds = collectTeacherIds(lockedSelections);
         cacheHelper.evictStudentSelectionCachesAfterCommit(studentId, affectedTeacherIds, true);
+        cacheHelper.clearAfterCommit("availableTopics");
 
-        log.info("教师确认录取学生, studentId={}, teacherId={}, topicId={}, rejectedOtherPending=true",
+        log.info("教师确认录取学生, studentId={}, teacherId={}, topicId={}, rejectedOtherPending=true, rejectedTopicCandidates=true",
                 selection.getStudentId(), teacherId, selection.getTopicId());
         saveOperationLog(teacherId, "教师", "确认录取", "确认录取学生: " + selection.getStudentName(),
                 "STUDENT_SELECTION", selection.getId());
@@ -546,7 +595,7 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     }
 
     /**
-     * 重新计算指定课题的已选人数（只要学生选了就算，不管status）并更新到 project_topic 表
+     * 重新计算指定课题的已录取人数（仅 status=1）并更新到 project_topic 表。
      */
     public void updateSelectedCount(Long topicId) {
         int count = baseMapper.countSelectedStudentsByTopicId(topicId);

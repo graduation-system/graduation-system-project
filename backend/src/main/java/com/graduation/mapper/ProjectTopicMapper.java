@@ -12,4 +12,6 @@ public interface ProjectTopicMapper extends BaseMapper<ProjectTopic> {
     List<ProjectTopic> selectByTeacherId(@Param("teacherId") Long teacherId);
     List<ProjectTopic> selectApprovedByTeacherId(@Param("teacherId") Long teacherId);
     int countByTeacherId(@Param("teacherId") Long teacherId);
+    ProjectTopic selectByIdForUpdate(@Param("id") Long id);
 }
+

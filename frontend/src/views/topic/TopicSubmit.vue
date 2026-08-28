@@ -30,16 +30,14 @@
           <el-row :gutter="20">
             <el-col :span="12">
               <el-form-item label="面向专业" prop="targetMajorIds">
-                <el-select v-model="formData.targetMajorIds" multiple placeholder="请选择已通过资格审核的专业" style="width:100%;" @change="handleTargetMajorsChange">
+                <el-select v-model="formData.targetMajorIds" multiple placeholder="请选择已通过资格审核的专业" style="width:100%;">
                   <el-option v-for="item in qualifiedMajors" :key="item.id" :label="item.name" :value="item.id" />
                 </el-select>
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item label="主要面向专业" prop="primaryTargetMajorId">
-                <el-select v-model="formData.primaryTargetMajorId" placeholder="请选择已通过资格审核的专业" style="width:100%;" @change="handlePrimaryTargetMajorChange">
-                  <el-option v-for="item in qualifiedMajors" :key="item.id" :label="item.name" :value="item.id" />
-                </el-select>
+              <el-form-item label="面向年级" prop="targetGrade">
+                <el-input v-model="formData.targetGrade" placeholder="请输入面向年级，如2022" maxlength="20" />
               </el-form-item>
             </el-col>
           </el-row>
@@ -200,7 +198,7 @@ const formData = reactive({
   id: null,
   topicName: '',
   targetMajorIds: [],
-  primaryTargetMajorId: null,
+  targetGrade: '',
   topicType: 'APPLICATION',
   isEnterprise: false,
   enterpriseName: '',
@@ -217,7 +215,7 @@ const enterpriseFileList = ref([])
 const rules = {
   topicName: [{ required: true, message: '请输入课题名称', trigger: 'blur' }],
   targetMajorIds: [{ required: true, type: 'array', min: 1, message: '请至少选择一个面向专业', trigger: 'change' }],
-  primaryTargetMajorId: [{ required: true, message: '请选择主要面向专业', trigger: 'change' }],
+  targetGrade: [{ required: true, message: '请输入面向年级', trigger: 'blur' }],
   topicType: [{ required: true, message: '请选择课题类型', trigger: 'change' }],
   abstractContent: [{ required: true, message: '请输入研究内容摘要', trigger: 'blur' }],
   techRoute: [{ required: true, message: '请输入技术路线', trigger: 'blur' }],
@@ -255,7 +253,7 @@ function resetForm() {
     id: null,
     topicName: '',
     targetMajorIds: [],
-    primaryTargetMajorId: null,
+    targetGrade: '',
     topicType: 'APPLICATION',
     isEnterprise: false,
     enterpriseName: '',
@@ -276,22 +274,6 @@ function handleReset() {
     return
   }
   resetForm()
-}
-
-function handleTargetMajorsChange(ids) {
-  if (formData.primaryTargetMajorId && !ids.includes(formData.primaryTargetMajorId)) {
-    formData.targetMajorIds = [...ids, formData.primaryTargetMajorId]
-    return
-  }
-  if (!formData.primaryTargetMajorId) {
-    formData.primaryTargetMajorId = ids[0] || null
-  }
-}
-
-function handlePrimaryTargetMajorChange(majorId) {
-  if (majorId && !formData.targetMajorIds.includes(majorId)) {
-    formData.targetMajorIds = [...formData.targetMajorIds, majorId]
-  }
 }
 
 function beforeUpload(file) {

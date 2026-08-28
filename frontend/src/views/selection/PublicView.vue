@@ -39,8 +39,8 @@
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="8" :lg="6">
-            <el-form-item label="主要面向专业">
-              <el-input v-model="searchForm.primaryTargetMajorName" placeholder="请输入专业" clearable />
+            <el-form-item label="面向专业">
+              <el-input v-model="searchForm.targetMajorName" placeholder="请输入专业" clearable />
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="8" :lg="6">
@@ -92,7 +92,15 @@
       <el-table-column prop="grade" label="年级" width="80" />
       <el-table-column prop="className" label="班级" width="90" />
       <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
-      <el-table-column prop="primaryTargetMajorName" label="主要面向专业" width="150" />
+      <el-table-column label="面向专业" width="220">
+        <template #default="{ row }">
+          <div class="major-tags">
+            <el-tag v-for="major in String(row.targetMajorNames || '').split(',').filter(Boolean)" :key="major" size="small" type="info">{{ major }}</el-tag>
+            <span v-if="!row.targetMajorNames" class="empty-text">未设置</span>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="targetGrade" label="面向年级" width="100" />
       <el-table-column prop="teacherName" label="导师" width="100" />
       <el-table-column prop="assignmentPhase" label="阶段" width="100" />
       <el-table-column prop="assignMethod" label="方式" width="90">
@@ -141,7 +149,7 @@ const searchForm = ref({
   grade: '',
   className: '',
   topicName: '',
-  primaryTargetMajorName: '',
+  targetMajorName: '',
   teacherName: '',
   assignmentPhase: '',
   status: null,
@@ -159,7 +167,7 @@ async function loadData() {
       grade: searchForm.value.grade || undefined,
       className: searchForm.value.className || undefined,
       topicName: searchForm.value.topicName || undefined,
-      primaryTargetMajorName: searchForm.value.primaryTargetMajorName || undefined,
+      targetMajorName: searchForm.value.targetMajorName || undefined,
       teacherName: searchForm.value.teacherName || undefined,
       assignmentPhase: searchForm.value.assignmentPhase || undefined,
       status: searchForm.value.status,
@@ -186,7 +194,7 @@ function handleReset() {
     grade: '',
     className: '',
     topicName: '',
-    primaryTargetMajorName: '',
+    targetMajorName: '',
     teacherName: '',
     assignmentPhase: '',
     status: null,
@@ -196,7 +204,8 @@ function handleReset() {
   loadData()
 }
 
-function onSizeChange() {
+function onSizeChange(size) {
+  pagination.size = size
   pagination.current = 1
   loadData()
 }

@@ -7,10 +7,6 @@ import java.util.List;
 
 public interface MentorAssignmentService extends IService<MentorAssignment> {
 
-    /**
-     * 自动分配导师（基于志愿匹配）
-     */
-    void autoAssign();
 
     /**
      * 手动分配导师

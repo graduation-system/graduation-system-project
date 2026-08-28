@@ -1,2 +1,15 @@
 /.idea/
 .env
+
+# Frontend dependencies and build/cache output
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Backend build output
+backend/target/
+
+# Runtime logs and local uploaded files
+*.log
+backend/uploads/
+uploads/

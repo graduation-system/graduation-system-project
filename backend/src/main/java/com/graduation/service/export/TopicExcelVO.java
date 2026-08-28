@@ -20,8 +20,8 @@ public class TopicExcelVO {
     private String topicName;
 
     @ColumnWidth(20)
-    @ExcelProperty("主要面向专业")
-    private String primaryTargetMajorName;
+    @ExcelProperty("面向专业")
+    private String targetMajorNames;
 
     @ColumnWidth(20)
     @ExcelProperty("课题类型")

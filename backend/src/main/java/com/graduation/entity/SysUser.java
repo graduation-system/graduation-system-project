@@ -1,6 +1,7 @@
 package com.graduation.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -24,6 +25,8 @@ public class SysUser {
     private String grade;
     private String className;
     private Long advisorId;
+    @TableField(exist = false)
+    private String orgName;
     private Integer status;
     private Integer isDoubleInnovation;
     private LocalDateTime createTime;

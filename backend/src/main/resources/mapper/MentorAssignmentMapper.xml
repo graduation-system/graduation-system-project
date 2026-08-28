@@ -13,6 +13,12 @@
         ORDER BY create_time DESC, id DESC
         FOR UPDATE
     </select>
+    <select id="selectByTopicIdForUpdate" resultType="com.graduation.entity.MentorAssignment">
+        SELECT * FROM mentor_assignment
+        WHERE topic_id = #{topicId}
+        ORDER BY create_time DESC, id DESC
+        FOR UPDATE
+    </select>
     <select id="countByTeacherId" resultType="int">
         SELECT COUNT(*) FROM mentor_assignment WHERE teacher_id = #{teacherId} AND status IN (1,2,3)
     </select>
@@ -26,7 +32,7 @@
         <result column="className" property="className"/>
         <result column="topicId" property="topicId"/>
         <result column="topicName" property="topicName"/>
-        <result column="primaryTargetMajorName" property="primaryTargetMajorName"/>
+        <result column="targetMajorNames" property="targetMajorNames"/>
         <result column="teacherId" property="teacherId"/>
         <result column="teacherName" property="teacherName"/>
         <result column="assignmentPhase" property="assignmentPhase"/>
@@ -46,7 +52,7 @@
             s.class_name AS className,
             a.topic_id AS topicId,
             a.topic_name AS topicName,
-            p.primary_target_major_name AS primaryTargetMajorName,
+            p.target_major_names AS targetMajorNames,
             a.teacher_id AS teacherId,
             a.teacher_name AS teacherName,
             a.assignment_phase AS assignmentPhase,
@@ -68,7 +74,7 @@
             AND (#{status} IS NULL OR (a.status = #{status} OR (#{status} = 0 AND a.status IS NULL)))
             AND (#{className} IS NULL OR s.class_name LIKE CONCAT('%', #{className}, '%'))
             AND (#{topicName} IS NULL OR a.topic_name LIKE CONCAT('%', #{topicName}, '%'))
-            AND (#{primaryTargetMajorName} IS NULL OR p.primary_target_major_name LIKE CONCAT('%', #{primaryTargetMajorName}, '%'))
+            AND (#{targetMajorName} IS NULL OR p.target_major_names LIKE CONCAT('%', #{targetMajorName}, '%'))
         ORDER BY
         <choose>
             <when test="sortField == 'teacherName'">a.teacher_name</when>

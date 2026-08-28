@@ -11,9 +11,6 @@
       <el-form-item label="课题名称">
         <el-input v-model="searchForm.topicName" placeholder="请输入课题名称" clearable style="width: 200px" />
       </el-form-item>
-      <el-form-item label="主要面向专业">
-        <el-input v-model="searchForm.primaryTargetMajorName" placeholder="请输入专业名称" clearable style="width: 150px" />
-      </el-form-item>
       <el-form-item label="类型">
         <el-select v-model="searchForm.topicType" placeholder="全部类型" clearable style="width: 120px">
           <el-option label="工程设计" value="DESIGN" />
@@ -40,7 +37,12 @@
     <el-table :data="tableData" stripe border v-loading="loading">
       <el-table-column prop="topicCode" label="编号" width="130" />
       <el-table-column prop="topicName" label="课题名称" width="180" show-overflow-tooltip />
-      <el-table-column prop="primaryTargetMajorName" label="主要面向专业" width="150" />
+      <el-table-column label="面向专业" width="220">
+        <template #default="{ row }">
+          <div class="major-tags"><el-tag v-for="major in String(row.targetMajorNames || '').split(',').filter(Boolean)" :key="major" size="small" type="info">{{ major }}</el-tag><span v-if="!row.targetMajorNames" class="empty-text">未设置</span></div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="targetGrade" label="面向年级" width="100" />
       <el-table-column label="类型" width="100">
         <template #default="{ row }">
           {{ formatTopicType(row.topicType) }}
@@ -135,9 +137,8 @@ const pagination = reactive({
 
 const advisorName = computed(() => userStore.advisorName || '')
 
-const filteredAvailableTopics = computed(() => {
-  return availableTopics.value.filter(t => !isAlreadyVolunteer(t.id) && t.id !== selectedTopic.value?.id)
-})
+// 下拉框展示当前专业和年级匹配到的全部课题；已加入志愿的课题保留展示但置灰，避免列表数量看起来少了。
+const filteredAvailableTopics = computed(() => availableTopics.value)
 
 function isAlreadyVolunteer(topicId) {
   return volunteerList.value.some(v => v.id === topicId)
@@ -145,7 +146,6 @@ function isAlreadyVolunteer(topicId) {
 
 const searchForm = reactive({ 
   topicName: '', 
-  primaryTargetMajorName: '',
   topicType: '',
   isEnterprise: null,
   teacherName: ''
@@ -158,7 +158,6 @@ async function loadData() {
       page: pagination.current,
       size: pagination.size,
       topicName: searchForm.topicName || undefined,
-      primaryTargetMajorName: searchForm.primaryTargetMajorName || undefined,
       topicType: searchForm.topicType || undefined,
       isEnterprise: searchForm.isEnterprise,
       teacherName: searchForm.teacherName || undefined
@@ -182,7 +181,6 @@ function handleSearch() {
 
 function handleReset() {
   searchForm.topicName = ''
-  searchForm.primaryTargetMajorName = ''
   searchForm.topicType = ''
   searchForm.isEnterprise = null
   searchForm.teacherName = ''
@@ -237,13 +235,14 @@ function handleSelect(row) {
   }
   selectedTopic.value = row
   selectedTopicId.value = null
-  volunteerList.value = []
+  // 从列表点击“选择”时，该课题就是第一个志愿，后续下拉框可再添加其他志愿。
+  volunteerList.value = [{ id: row.id, topicName: row.topicName }]
   selectVisible.value = true
 }
 
 function addVolunteer(topicId) {
   if (!topicId) return
-  if (isAlreadyVolunteer(topicId)) {
+  if (isAlreadyVolunteer(topicId) || topicId === selectedTopic.value?.id) {
     ElMessage.warning('该课题已选为志愿，请选择其他课题')
     selectedTopicId.value = null
     return
@@ -295,6 +294,9 @@ onMounted(() => { loadData(); checkSelectionAllowed() })
 .search-form .search-buttons {
   margin-left: auto;
 }
+
+.major-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.empty-text { color: #c0c4cc; }
 
 .teacher-cell {
   display: flex;

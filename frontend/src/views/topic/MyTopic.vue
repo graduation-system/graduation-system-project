@@ -9,9 +9,6 @@
     <!-- 搜索栏 -->
     <div class="search-bar">
       <el-input v-model="searchForm.topicName" placeholder="课题名称" clearable style="width: 200px;" />
-      <el-select v-model="searchForm.primaryTargetMajorId" placeholder="主要面向专业" clearable style="width: 180px;">
-        <el-option v-for="item in majors" :key="item.id" :label="item.name" :value="item.id" />
-      </el-select>
       <el-select v-model="searchForm.topicType" placeholder="类型" clearable style="width: 140px;">
         <el-option label="工程设计" value="DESIGN" />
         <el-option label="理论研究" value="THEORY" />
@@ -29,7 +26,15 @@
     <el-table :data="tableData" stripe border v-loading="loading" @sort-change="handleSortChange">
       <el-table-column prop="topicCode" label="课题编号" width="130" />
       <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
-      <el-table-column prop="primaryTargetMajorName" label="主要面向专业" width="150" />
+      <el-table-column label="面向专业" width="240">
+        <template #default="{ row }">
+          <div class="major-tags">
+            <el-tag v-for="major in getMajorNames(row)" :key="major" size="small" type="info">{{ major }}</el-tag>
+            <span v-if="getMajorNames(row).length === 0" class="empty-text">未设置</span>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="targetGrade" label="面向年级" width="100" />
       <el-table-column label="类型" width="100">
         <template #default="{ row }">{{ formatTopicType(row.topicType) }}</template>
       </el-table-column>
@@ -102,14 +107,18 @@
     <el-form ref="formRef" :model="formData" :rules="rules" label-width="110px" :disabled="isDetail">
       <el-form-item label="课题名称" prop="topicName"><el-input v-model="formData.topicName" /></el-form-item>
       <el-form-item label="面向专业" prop="targetMajorIds">
-        <el-select v-model="formData.targetMajorIds" multiple placeholder="请选择已通过资格审核的专业" style="width:100%;" @change="handleTargetMajorsChange">
+        <template v-if="isDetail">
+          <div class="detail-major-tags">
+            <el-tag v-for="major in detailMajorNames" :key="major" size="small" type="info">{{ major }}</el-tag>
+            <span v-if="detailMajorNames.length === 0" class="empty-text">未设置</span>
+          </div>
+        </template>
+        <el-select v-else v-model="formData.targetMajorIds" multiple placeholder="请选择已通过资格审核的专业" style="width:100%;">
           <el-option v-for="item in qualifiedMajors" :key="item.id" :label="item.name" :value="item.id" />
         </el-select>
       </el-form-item>
-      <el-form-item label="主要面向专业" prop="primaryTargetMajorId">
-        <el-select v-model="formData.primaryTargetMajorId" placeholder="请选择已通过资格审核的专业" style="width:100%;" @change="handlePrimaryTargetMajorChange">
-          <el-option v-for="item in qualifiedMajors" :key="item.id" :label="item.name" :value="item.id" />
-        </el-select>
+      <el-form-item label="面向年级" prop="targetGrade">
+        <el-input v-model="formData.targetGrade" placeholder="请输入面向年级，如2024" />
       </el-form-item>
       <el-form-item label="课题类型" prop="topicType">
         <el-select v-model="formData.topicType" style="width:100%;">
@@ -134,7 +143,7 @@
 </template>
 
 <script setup>
-import { reactive, ref, onMounted } from 'vue'
+import { reactive, ref, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatTopicType } from '@/utils/topicType'
 import { getMajors } from '@/api/org'
@@ -156,7 +165,6 @@ const isDetail = ref(false)
 
 const searchForm = reactive({
   topicName: '',
-  primaryTargetMajorId: null,
   topicType: '',
   isEnterprise: null
 })
@@ -173,7 +181,7 @@ const sortParams = reactive({
 })
 
 const formData = reactive({
-  id: null, topicName: '', targetMajorIds: [], primaryTargetMajorId: null,
+  id: null, topicName: '', targetMajorIds: [], targetMajorNames: '', targetGrade: '',
   topicType: 'APPLICATION', isEnterprise: false, enterpriseName: '',
   abstractContent: '', techRoute: '', expectedResult: ''
 })
@@ -181,7 +189,7 @@ const formData = reactive({
 const rules = {
   topicName: [{ required: true, message: '请输入课题名称', trigger: 'blur' }],
   targetMajorIds: [{ required: true, type: 'array', min: 1, message: '请至少选择一个面向专业', trigger: 'change' }],
-  primaryTargetMajorId: [{ required: true, message: '请选择主要面向专业', trigger: 'change' }],
+  targetGrade: [{ required: true, message: '请输入面向年级', trigger: 'blur' }],
   topicType: [{ required: true, message: '请选择课题类型', trigger: 'change' }],
   abstractContent: [{ required: true, message: '请输入研究内容摘要', trigger: 'blur' }],
   techRoute: [{ required: true, message: '请输入技术路线', trigger: 'blur' }],
@@ -190,6 +198,23 @@ const rules = {
 
 function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger', 3: 'info' }[s] || 'info' }
 function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过', 3: '已撤销' }[s] || '未知' }
+function getMajorNames(row) {
+  const majorMap = new Map((majors.value || []).map(major => [String(major.id), major.name]))
+  const ids = String(row?.targetMajorIds || '').split(',').map(v => v.trim()).filter(Boolean)
+  const names = String(row?.targetMajorNames || '').split(',').map(v => v.trim()).filter(Boolean)
+
+  // 优先根据面向专业 ID 映射名称；若某条旧数据缺少 ID，则再从名称快照中补齐。
+  if (ids.length > 0) {
+    return ids.map(id => majorMap.get(id) || names.find(name => name === id) || '').filter(Boolean)
+  }
+  // 兼容旧数据中 target_major_names 混入专业数字 ID 的情况，显示时再次翻译。
+  return names.map(name => majorMap.get(name) || name).filter(Boolean)
+}
+
+const detailMajorNames = computed(() => getMajorNames({
+  targetMajorIds: formData.targetMajorIds.join(','),
+  targetMajorNames: formData.targetMajorNames
+}))
 
 function getAttachmentList(path) {
   if (!path) return []
@@ -272,8 +297,7 @@ function handleSearch() {
 function handleReset() {
   Object.assign(searchForm, {
     topicName: '',
-    primaryTargetMajorId: null,
-    topicType: '',
+      topicType: '',
     isEnterprise: null
   })
   sortParams.sortField = null
@@ -303,25 +327,12 @@ function handleCurrentChange(current) {
   loadData()
 }
 
-function handleTargetMajorsChange(ids) {
-  if (formData.primaryTargetMajorId && !ids.includes(formData.primaryTargetMajorId)) {
-    formData.targetMajorIds = [...ids, formData.primaryTargetMajorId]
-    return
-  }
-  if (!formData.primaryTargetMajorId) formData.primaryTargetMajorId = ids[0] || null
-}
-
-function handlePrimaryTargetMajorChange(majorId) {
-  if (majorId && !formData.targetMajorIds.includes(majorId)) {
-    formData.targetMajorIds = [...formData.targetMajorIds, majorId]
-  }
-}
-
 function handleDetail(row) {
   Object.assign(formData, {
     id: row.id, topicName: row.topicName,
     targetMajorIds: (row.targetMajorIds || '').split(',').filter(Boolean).map(Number),
-    primaryTargetMajorId: row.primaryTargetMajorId,
+    targetMajorNames: row.targetMajorNames || '',
+    targetGrade: row.targetGrade || '',
     topicType: row.topicType, isEnterprise: row.isEnterprise === 1,
     enterpriseName: row.enterpriseName || '', abstractContent: row.abstractContent,
     techRoute: row.techRoute || '', expectedResult: row.expectedResult || ''
@@ -351,7 +362,12 @@ onMounted(() => {
 .card-header { display:flex; justify-content:space-between; align-items:center; font-weight:600; font-size:16px; }
 .search-bar { display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap; align-items:center; }
 .pagination-container { display:flex; justify-content:center; margin-top:20px; }
+.major-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.empty-text { color: #c0c4cc; }
+
 .attachment-list { display:flex; flex-direction:column; gap:4px; }
 .attachment-item { display:flex; align-items:center; gap:8px; }
 .file-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#606266; }
 </style>
+
+

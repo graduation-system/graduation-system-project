@@ -149,7 +149,7 @@ public class ExportServiceImpl implements ExportService {
             vo.setTopicCode(t.getTopicCode());
             vo.setTopicName(t.getTopicName());
             vo.setTeacherName(t.getTeacherName());
-            vo.setPrimaryTargetMajorName(t.getPrimaryTargetMajorName());
+            vo.setTargetMajorNames(t.getTargetMajorNames());
             vo.setTopicType(t.getTopicType());
             vo.setIsEnterpriseText(t.getIsEnterprise() == 1 ? "是" : "否");
             vo.setEnterpriseName(t.getEnterpriseName());
@@ -403,7 +403,7 @@ public class ExportServiceImpl implements ExportService {
                 vo.setTopicName(topic.getTopicName());
                 vo.setTeacherName(topic.getTeacherName());
                 vo.setEnterpriseName(topic.getEnterpriseName());
-                vo.setPrimaryTargetMajorName(topic.getPrimaryTargetMajorName());
+                vo.setTargetMajorNames(topic.getTargetMajorNames());
                 vo.setStudentName("-");
                 vo.setStudentNo("-");
                 excelData.add(vo);
@@ -414,7 +414,7 @@ public class ExportServiceImpl implements ExportService {
                     vo.setTopicName(topic.getTopicName());
                     vo.setTeacherName(topic.getTeacherName());
                     vo.setEnterpriseName(topic.getEnterpriseName());
-                    vo.setPrimaryTargetMajorName(topic.getPrimaryTargetMajorName());
+                    vo.setTargetMajorNames(topic.getTargetMajorNames());
                     vo.setStudentName(s.getStudentName());
                     vo.setStudentNo(s.getStudentNo());
                     excelData.add(vo);

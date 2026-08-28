@@ -64,8 +64,8 @@
         <el-form-item label="结束时间">
           <el-date-picker v-model="formData.endTime" type="datetime" style="width: 100%;" clearable value-format="YYYY-MM-DD HH:mm:ss" />
         </el-form-item>
-        <el-form-item label="适用年级">
-          <el-input v-model="formData.targetGrade" placeholder="留空表示全院" :disabled="Boolean(formData.id)" />
+        <el-form-item label="适用年级" prop="targetGrade">
+          <el-input v-model="formData.targetGrade" :placeholder="isSelectionPhase ? '请输入适用年级，如2022' : '留空表示全院'" :disabled="Boolean(formData.id)" />
         </el-form-item>
         <el-form-item label="说明">
           <el-input v-model="formData.description" type="textarea" :rows="2" readonly placeholder="自动生成，不可编辑" />
@@ -80,7 +80,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getTimeNodePage, createTimeNode, updateTimeNode, deleteTimeNode } from '@/api/timenode'
 
@@ -112,9 +112,21 @@ function autoFillDescription() {
   }
 }
 
+const isSelectionPhase = computed(() => /^第[一二三四]阶段$/.test(formData.nodeName))
+
 const rules = {
   nodeName: [{ required: true, message: '请选择节点名称', trigger: 'change' }],
   startTime: [{ required: true, message: '请选择开始时间', trigger: 'change' }],
+  targetGrade: [{
+    validator: (_rule, value, callback) => {
+      if (!formData.id && isSelectionPhase.value && !String(value || '').trim()) {
+        callback(new Error('第一至第四阶段必须填写适用年级'))
+      } else {
+        callback()
+      }
+    },
+    trigger: ['blur', 'change']
+  }]
 }
 
 function formatTime(time) {
@@ -135,7 +147,7 @@ async function loadData() {
 
 function handleSearch() { pagination.current = 1; loadData() }
 function resetSearch() { Object.assign(searchForm, { targetGrade: '', status: null }); pagination.current = 1; loadData() }
-function handleSizeChange() { pagination.current = 1; loadData() }
+function handleSizeChange(size) { pagination.size = size; pagination.current = 1; loadData() }
 
 function handleAdd() {
   dialogTitle.value = '新增节点'
@@ -160,6 +172,7 @@ function handleEdit(row) {
 
 function handleNodeNameChange() {
   autoFillDescription()
+  formRef.value?.validateField('targetGrade')
 }
 
 async function handleSubmit() {

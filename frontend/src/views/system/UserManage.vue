@@ -131,18 +131,17 @@
           <el-tree-select
             v-model="formData.orgId"
             :data="orgTreeData"
-            :props="{ label: 'name', value: 'id', children: 'children' }"
+            :props="{ label: 'displayName', value: 'id', children: 'children' }"
             check-strictly
-            placeholder="请选择所属机构"
+            filterable
+            filter-placeholder="输入专业或班级名称搜索"
+            default-expand-all
+            placeholder="请选择所属机构（可输入名称搜索）"
             clearable
             style="width:100%;"
           />
         </el-form-item>
-        <el-form-item v-if="isStudent" label="班级">
-          <el-select v-model="formData.className" placeholder="请选择班级" clearable style="width:100%;">
-            <el-option v-for="opt in classNameOptions" :key="opt" :label="opt" :value="opt" />
-          </el-select>
-        </el-form-item>
+        <!-- 学生班级由所属机构自动带出，避免重复选择。 -->
         <el-form-item v-if="isStudent" label="本科导师">
           <el-select v-model="formData.advisorId" placeholder="不限" clearable style="width:100%;">
             <el-option v-for="t in teachers" :key="t.id" :label="t.realName" :value="t.id" />
@@ -273,7 +272,6 @@ const teachers = ref([])
 const isStudent = ref(false)
 const allOrgs = ref([])
 const orgTreeData = ref([])
-const classNameOptions = ref([])
 
 const searchForm = reactive({ keyword: '', className: '', grade: '', roleCode: '', status: null, sortField: 'id', sortOrder: 'descending' })
 const pagination = reactive({ current: 1, size: 10, total: 0 })
@@ -386,10 +384,33 @@ async function loadOrgs() {
   try {
     const res = await getOrgTree()
     allOrgs.value = res
-    orgTreeData.value = res
+    orgTreeData.value = buildOrgTreeData(res)
   } catch (e) { /* silent */ }
 }
 
+function buildOrgTreeData(nodes, filterByGrade = isStudent.value) {
+  const gradePrefix = String(formData.grade || '').trim().slice(-2)
+
+  return (nodes || []).reduce((result, node) => {
+    const children = buildOrgTreeData(node.children || [], filterByGrade)
+    const isMajor = node.orgType === 'MAJOR'
+    const matchesGrade = !gradePrefix || !node.className || node.className.startsWith(gradePrefix)
+
+    // 学生已填写年级时，仅保留该年级的专业/班级机构；父级机构保留用于树形展示。
+    if (filterByGrade && isMajor && !matchesGrade) return result
+    if (filterByGrade && !isMajor && node.children?.length && children.length === 0) return result
+
+    result.push({
+      ...node,
+      // 专业机构可能对应多个班级，展示班级后缀避免出现同名选项。
+      displayName: isMajor && node.className
+        ? `${node.name}（${node.className}班）`
+        : node.name,
+      children
+    })
+    return result
+  }, [])
+}
 function flattenOrg(nodes, list = []) {
   for (const node of nodes) {
     list.push(node)
@@ -422,33 +443,35 @@ function buildOrgName(orgId, allOrgs) {
   return parts.join(' / ') || node.name
 }
 
-// 根据选中的专业和年级，收集同专业（同 parentId）下同年级的所有 class_name
-function updateClassNameOptions() {
-  if (!formData.orgId) {
-    classNameOptions.value = []
-    formData.className = ''
+// 所属机构已经对应具体班级，学生选择机构后自动写入班级字段。
+function syncStudentClassName() {
+  if (!isStudent.value || !formData.orgId) {
+    if (!isStudent.value) formData.className = ''
     return
   }
-  const flat = flattenOrg(allOrgs.value)
-  const org = flat.find(o => o.id === formData.orgId)
-  if (org && org.parentId && formData.grade) {
-    // 取年级后两位（如 "2022" -> "22"）
-    const gradePrefix = formData.grade.slice(-2)
-    const majors = flat.filter(m => m.parentId === org.parentId && m.orgType === 'MAJOR' && m.className && m.className.startsWith(gradePrefix))
-    const set = new Set()
-    for (const m of majors) {
-      set.add(m.className)
-    }
-    classNameOptions.value = [...set].sort()
-  } else {
-    classNameOptions.value = []
+  const org = flattenOrg(allOrgs.value).find(item => item.id === formData.orgId)
+  if (org?.orgType === 'MAJOR' && org.className) {
+    formData.className = org.className
   }
 }
+
+// 角色切换后同步显示学生专属字段和机构标签。
+watch(() => formData.roleCodes, (roles) => {
+  const roleList = Array.isArray(roles) ? roles : String(roles || '').split(',')
+  isStudent.value = roleList.includes('STUDENT')
+  orgTreeData.value = buildOrgTreeData(allOrgs.value)
+  if (isStudent.value && !formData.id) syncStudentClassName()
+}, { deep: true })
+
+// 年级变化后同步过滤所属机构，只展示对应年级的专业/班级。
+watch(() => formData.grade, () => {
+  orgTreeData.value = buildOrgTreeData(allOrgs.value)
+})
 
 // 监听 orgId 变化自动刷新班级选项
 watch(() => formData.orgId, (newVal, oldVal) => {
   if (newVal === oldVal) return
-  updateClassNameOptions()
+  syncStudentClassName()
 })
 
 async function loadData() {
@@ -484,7 +507,8 @@ function resetSearch() {
   loadData()
 }
 
-function handleSizeChange() {
+function handleSizeChange(size) {
+  pagination.size = size
   pagination.current = 1
   loadData()
 }
@@ -498,9 +522,8 @@ function handleAdd() {
   dialogTitle.value = '新增用户'
   Object.assign(formData, { id: null, username: '', password: '', realName: '', roleCodes: [], gender: '男', phone: '', email: '', grade: '', className: '', advisorId: null, orgId: null })
   isStudent.value = false
-  classNameOptions.value = []
   loadTeachers()
-  orgTreeData.value = allOrgs.value
+  orgTreeData.value = buildOrgTreeData(allOrgs.value)
   dialogVisible.value = true
 }
 
@@ -515,6 +538,7 @@ function handleEdit(row) {
     className: row.className || '', advisorId: row.advisorId || null, orgId: row.orgId || null
   })
   loadTeachers()
+  orgTreeData.value = buildOrgTreeData(allOrgs.value)
   dialogVisible.value = true
 }
 

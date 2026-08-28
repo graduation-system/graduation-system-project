@@ -156,11 +156,14 @@ public class SelectionController {
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "10") Integer size,
             @RequestParam(required = false) String topicName,
-            @RequestParam(required = false) String primaryTargetMajorName,
+            @RequestParam(required = false, name = "targetMajorName") String targetMajorName,
             @RequestParam(required = false) String topicType,
             @RequestParam(required = false) Integer isEnterprise,
-            @RequestParam(required = false) String teacherName) {
-        return R.ok(topicService.getAvailableTopicsPage(topicName, primaryTargetMajorName, topicType, isEnterprise, teacherName, page, size));
+            @RequestParam(required = false) String teacherName,
+            Authentication auth) {
+        SysUser student = sysUserService.getByUsername(auth.getName());
+        return R.ok(topicService.getAvailableTopicsPageForStudent(
+                student, topicName, targetMajorName, topicType, isEnterprise, teacherName, page, size));
     }
 
     @GetMapping("/candidates")

@@ -6,10 +6,12 @@ import com.graduation.config.CacheHelper;
 import com.graduation.entity.MentorAssignment;
 import com.graduation.entity.OperationLog;
 import com.graduation.entity.ProjectTopic;
+import com.graduation.entity.Organization;
 import com.graduation.entity.StudentSelection;
 import com.graduation.entity.SysUser;
 import com.graduation.entity.TimeNode;
 import com.graduation.mapper.MentorAssignmentMapper;
+import com.graduation.mapper.OrganizationMapper;
 import com.graduation.mapper.OperationLogMapper;
 import com.graduation.mapper.ProjectTopicMapper;
 import com.graduation.mapper.StudentSelectionMapper;
@@ -45,86 +47,11 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
 
     private final OperationLogMapper operationLogMapper;
     private final SysUserMapper sysUserMapper;
+    private final OrganizationMapper organizationMapper;
     private final ProjectTopicMapper projectTopicMapper;
     private final StudentSelectionMapper studentSelectionMapper;
     private final TimeNodeService timeNodeService;
     private final CacheHelper cacheHelper;
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void autoAssign() {
-        LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(StudentSelection::getStatus, 0);
-        List<StudentSelection> pendingSelections = studentSelectionMapper.selectList(wrapper);
-
-        if (pendingSelections.isEmpty()) {
-            log.info("没有待分配的志愿选择");
-            return;
-        }
-
-        pendingSelections.sort(Comparator.comparingInt(StudentSelection::getVolunteerOrder)
-                .thenComparingLong(s -> s.getStudentId()));
-
-        int assignedCount = 0;
-        for (StudentSelection selection : pendingSelections) {
-            SysUser student = sysUserMapper.selectById(selection.getStudentId());
-            String grade = student != null ? student.getGrade() : null;
-            String nodeCode = buildNodeCode("SELECTION_P4", grade);
-            if (!timeNodeService.isNodeOpen(nodeCode, grade)) {
-                log.warn("学生 {} ({}) 的年级 {} 对应的第四阶段节点未开放，跳过",
-                        selection.getStudentName(), selection.getStudentId(), grade);
-                continue;
-            }
-            int currentCount = baseMapper.countByTeacherId(selection.getTeacherId());
-            if (currentCount >= MAX_STUDENTS_PER_TEACHER) {
-                log.warn("教师已满，跳过: teacherId={}, currentCount={}", selection.getTeacherId(), currentCount);
-                continue;
-            }
-
-            selection.setStatus(1);
-            studentSelectionMapper.updateById(selection);
-
-            MentorAssignment assignment = getOne(new LambdaQueryWrapper<MentorAssignment>()
-                    .eq(MentorAssignment::getStudentId, selection.getStudentId()));
-
-            if (assignment == null) {
-                assignment = new MentorAssignment();
-            }
-            assignment.setStudentId(selection.getStudentId());
-            assignment.setStudentName(selection.getStudentName());
-            assignment.setStudentNo(selection.getStudentNo());
-            assignment.setGrade(grade);
-            assignment.setTopicId(selection.getTopicId());
-            assignment.setTopicName(selection.getTopicName());
-            assignment.setTeacherId(selection.getTeacherId());
-            assignment.setTeacherName(selection.getTeacherName());
-            assignment.setAssignmentPhase("PHASE4");
-            assignment.setAssignMethod("MANUAL");
-            assignment.setStatus(1);
-            assignment.setIsPublicized(0);
-            saveOrUpdate(assignment);
-            assignedCount++;
-
-            // 只清该学生的缓存（事务提交后执行）
-            Long sid = selection.getStudentId();
-            cacheHelper.evictAfterCommit("mySelections", String.valueOf(sid));
-            cacheHelper.evictAfterCommit("myPhase", "current_" + sid);
-            cacheHelper.evictAfterCommit("myPhase", "can_" + sid);
-            cacheHelper.bumpStudentDashboardVersionAfterCommit(sid);
-            // 清除对应教师的候选人缓存
-            if (selection.getTeacherId() != null) {
-                cacheHelper.evictAfterCommit("candidates", String.valueOf(selection.getTeacherId()));
-            }
-        }
-
-        // 自动分配后清除可用课题列表缓存（已选人数发生变化）
-        cacheHelper.clearAfterCommit("availableTopics");
-        // 分配结果列表是按查询条件共享的，任意一条分配记录变化都会影响所有相关键。
-        cacheHelper.clearAfterCommit("assignmentStudentPage");
-
-        log.info("自动分配完成, 共分配{}条记录", assignedCount);
-        saveOperationLog(0L, "系统", "自动分配", "自动分配完成，共分配" + assignedCount + "名学生", "MENTOR_ASSIGNMENT", null);
-    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -150,7 +77,8 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
             throw new RuntimeException("手动分配阶段尚未开放，无法执行分配");
         }
 
-        ProjectTopic topic = projectTopicMapper.selectById(topicId);
+        // 锁定课题行，保证管理员手动分配也遵守“一课题一学生”。
+        ProjectTopic topic = projectTopicMapper.selectByIdForUpdate(topicId);
         if (topic == null) {
             throw new RuntimeException("课题不存在");
         }
@@ -166,6 +94,21 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
                 .filter(item -> oldTopicId != null && Objects.equals(item.getTopicId(), oldTopicId))
                 .findFirst()
                 .orElseGet(() -> existingAssignments.stream().findFirst().orElse(null));
+
+        List<MentorAssignment> topicAssignments = baseMapper.selectByTopicIdForUpdate(topicId);
+        boolean topicAssignedToOtherStudent = topicAssignments.stream()
+                .anyMatch(item -> item.getStatus() != null && item.getStatus() >= 1 && item.getStatus() <= 3
+                        && !Objects.equals(item.getStudentId(), studentId));
+        if (topicAssignedToOtherStudent) {
+            throw new RuntimeException("该课题已分配给其他学生，无法再次分配");
+        }
+        if (studentSelectionMapper.countByTopicId(topicId) > 0) {
+            boolean selectedByOtherStudent = lockedSelections.stream().noneMatch(item -> Objects.equals(item.getTopicId(), topicId)
+                    && Objects.equals(item.getStatus(), SELECTION_ACCEPTED));
+            if (selectedByOtherStudent) {
+                throw new RuntimeException("该课题已录取其他学生，无法再次分配");
+            }
+        }
 
         int currentCount = baseMapper.countByTeacherId(teacherId);
         if (assignment != null
@@ -192,8 +135,9 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
             matchedSelection.setStudentName(student.getRealName());
             matchedSelection.setStudentNo(student.getUsername());
             matchedSelection.setGrade(student.getGrade());
-            matchedSelection.setMajorId(topic.getPrimaryTargetMajorId());
-            matchedSelection.setMajorName(topic.getPrimaryTargetMajorName());
+            matchedSelection.setMajorId(student.getOrgId());
+            Organization studentMajor = organizationMapper.selectById(student.getOrgId());
+            matchedSelection.setMajorName(studentMajor != null ? studentMajor.getName() : "");
             matchedSelection.setTopicId(topic.getId());
             matchedSelection.setTopicName(topic.getTopicName());
             matchedSelection.setTeacherId(topic.getTeacherId());
@@ -208,6 +152,10 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
             matchedSelection.setStatus(SELECTION_ACCEPTED);
             studentSelectionMapper.updateById(matchedSelection);
         }
+
+        // 当前课题被分配后，其他学生的同课题待确认志愿失效；原学生的其他志愿也关闭。
+        studentSelectionMapper.rejectOtherPendingByStudentId(studentId, matchedSelection.getId());
+        studentSelectionMapper.rejectOtherPendingByTopicId(topicId, matchedSelection.getId());
 
         // 原已录取记录标记为“已调整”；其他待确认志愿统一关闭，确保最终只有一条已录取记录。
         for (StudentSelection item : lockedSelections) {
@@ -244,6 +192,11 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         } else {
             updateById(assignment);
         }
+        // 手动分配后同步课题的实际录取人数。
+        int selectedCount = studentSelectionMapper.countSelectedStudentsByTopicId(topicId);
+        topic.setSelectedCount(selectedCount);
+        projectTopicMapper.updateById(topic);
+        cacheHelper.clearAfterCommit("availableTopics");
 
         // mentor_assignment 没有历史失效状态，删除同一学生的旧分配记录，只保留当前这一条。
         for (MentorAssignment oldAssignment : existingAssignments) {

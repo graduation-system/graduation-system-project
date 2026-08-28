@@ -37,7 +37,7 @@
         SELECT COUNT(*) FROM student_selection WHERE topic_id = #{topicId} AND status = 1
     </select>
     <select id="countSelectedStudentsByTopicId" resultType="int">
-        SELECT COUNT(DISTINCT student_id) FROM student_selection WHERE topic_id = #{topicId}
+        SELECT COUNT(DISTINCT student_id) FROM student_selection WHERE topic_id = #{topicId} AND status = 1
     </select>
     <select id="countByTeacherId" resultType="int">
         SELECT COUNT(*) FROM student_selection WHERE teacher_id = #{teacherId} AND status = 1
@@ -71,6 +71,14 @@
           AND status = 0
     </update>
     
+    <update id="rejectOtherPendingByTopicId">
+        UPDATE student_selection
+        SET status = 2, update_time = NOW()
+        WHERE topic_id = #{topicId}
+          AND id &lt;&gt; #{keepId}
+          AND status = 0
+    </update>
+
     <select id="countCandidatesByTeacherId" resultType="java.lang.Long">
         SELECT COUNT(*)
         FROM student_selection s
@@ -163,3 +171,4 @@
         LIMIT #{offset}, #{size}
     </select>
 </mapper>
+

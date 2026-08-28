@@ -10,4 +10,8 @@
     <select id="countByTeacherId" resultType="int">
         SELECT COUNT(*) FROM project_topic WHERE teacher_id = #{teacherId} AND status IN (0, 1)
     </select>
+    <select id="selectByIdForUpdate" resultType="com.graduation.entity.ProjectTopic">
+        SELECT * FROM project_topic WHERE id = #{id} FOR UPDATE
+    </select>
 </mapper>
+

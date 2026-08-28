@@ -13,6 +13,7 @@ public interface MentorAssignmentMapper extends BaseMapper<MentorAssignment> {
     List<MentorAssignment> selectByTeacherId(@Param("teacherId") Long teacherId);
     List<MentorAssignment> selectByStudentId(@Param("studentId") Long studentId);
     List<MentorAssignment> selectByStudentIdForUpdate(@Param("studentId") Long studentId);
+    List<MentorAssignment> selectByTopicIdForUpdate(@Param("topicId") Long topicId);
     int countByTeacherId(@Param("teacherId") Long teacherId);
 
     List<Map<String, Object>> selectAssignmentPage(@Param("grade") String grade,
@@ -21,5 +22,5 @@ public interface MentorAssignmentMapper extends BaseMapper<MentorAssignment> {
                               @Param("teacherName") String teacherName,
                               @Param("startTime") String startTime, @Param("endTime") String endTime,
                               @Param("sortField") String sortField, @Param("sortOrder") String sortOrder,
-                              @Param("className") String className, @Param("topicName") String topicName, @Param("primaryTargetMajorName") String primaryTargetMajorName);
+                              @Param("className") String className, @Param("topicName") String topicName, @Param("targetMajorName") String targetMajorName);
 }

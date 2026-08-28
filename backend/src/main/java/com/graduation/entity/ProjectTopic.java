@@ -14,8 +14,7 @@ public class ProjectTopic {
     private Long id;
     private String topicCode;
     private String topicName;
-    private Long primaryTargetMajorId;
-    private String primaryTargetMajorName;
+    private String targetGrade;
     private String targetMajorIds;
     private String targetMajorNames;
     private String topicType;

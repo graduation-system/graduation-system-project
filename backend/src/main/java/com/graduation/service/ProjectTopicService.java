@@ -3,6 +3,7 @@ package com.graduation.service;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.graduation.dto.TopicDTO;
 import com.graduation.entity.ProjectTopic;
+import com.graduation.entity.SysUser;
 import com.graduation.result.PageResult;
 
 import java.util.List;
@@ -27,8 +28,15 @@ public interface ProjectTopicService extends IService<ProjectTopic> {
     /**
      * 分页获取所有已审核通过的课题（支持多条件查询）
      */
-    PageResult<ProjectTopic> getAvailableTopicsPage(String topicName, String primaryTargetMajorName, 
+    PageResult<ProjectTopic> getAvailableTopicsPage(String topicName, String targetMajorName, 
             String topicType, Integer isEnterprise, String teacherName, Integer page, Integer size);
+
+    /**
+     * 分页获取当前学生可见的已审核课题（按学生专业和年级过滤）。
+     */
+    PageResult<ProjectTopic> getAvailableTopicsPageForStudent(SysUser student, String topicName,
+            String targetMajorName, String topicType, Integer isEnterprise, String teacherName,
+            Integer page, Integer size);
 
     /**
      * 获取指定导师名下已审核通过的课题，可按课题名称或编号检索。

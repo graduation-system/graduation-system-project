@@ -106,7 +106,6 @@ public class OperationLogAspect {
                 && !uri.startsWith("/selection")
                 && !uri.startsWith("/qualification")
                 && !uri.startsWith("/export")
-                && !uri.equals("/assignment/auto-assign")
                 && !uri.equals("/assignment/manual");
     }
 

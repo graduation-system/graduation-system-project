@@ -3,6 +3,7 @@ package com.graduation.controller;
 import com.graduation.entity.SysUser;
 import com.graduation.result.R;
 import com.graduation.service.SysUserService;
+import com.graduation.service.OrganizationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +18,7 @@ import java.util.Map;
 public class ProfileController {
 
     private final SysUserService userService;
+    private final OrganizationService organizationService;
     private final PasswordEncoder passwordEncoder;
 
     @GetMapping
@@ -24,6 +26,17 @@ public class ProfileController {
         SysUser user = userService.getCurrentUser();
         if (user == null) {
             return R.fail("用户不存在");
+        }
+        // 学生个人信息中展示所属专业，但不允许个人修改机构归属。
+        if (user.getOrgId() != null) {
+            var organization = organizationService.getById(user.getOrgId());
+            if (organization != null) {
+                String majorName = organization.getName();
+                if (organization.getClassName() != null && !organization.getClassName().isBlank()) {
+                    majorName += "（" + organization.getClassName() + "班）";
+                }
+                user.setOrgName(majorName);
+            }
         }
         // 不返回密码
         user.setPassword(null);

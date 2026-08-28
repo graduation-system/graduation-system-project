@@ -98,7 +98,10 @@
             <el-option v-for="item in topics" :key="item.id" :label="topicLabel(item)" :value="item.id">
               <div class="topic-option">
                 <span>{{ item.topicCode || '未编号' }} · {{ item.topicName }}</span>
-                <small>{{ item.primaryTargetMajorName || '未设置专业' }}</small>
+                <small class="topic-major-tags">
+              <el-tag v-for="major in String(item.targetMajorNames || '').split(',').filter(Boolean)" :key="major" size="small" type="info">{{ major }}</el-tag>
+              <span v-if="!item.targetMajorNames">未设置专业</span>
+            </small>
               </div>
             </el-option>
           </el-select>

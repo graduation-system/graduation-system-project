@@ -33,6 +33,10 @@
           <el-input v-model="form.email" placeholder="请输入邮箱地址" />
         </el-form-item>
 
+        <el-form-item v-if="isStudent && form.orgName" label="专业">
+          <el-input v-model="form.orgName" disabled />
+        </el-form-item>
+
         <el-form-item v-if="form.grade" label="年级">
           <el-input v-model="form.grade" disabled />
         </el-form-item>
@@ -106,6 +110,8 @@ const roleMap = {
   STUDENT: '学生'
 }
 
+const isStudent = computed(() => userStore.roleList.includes('STUDENT'))
+
 const roleNames = computed(() => {
   if (!userStore.roles) return ''
   return userStore.roles.split(',').map(r => roleMap[r.trim()] || r.trim()).join('、')
@@ -118,7 +124,8 @@ const form = reactive({
   phone: '',
   email: '',
   grade: '',
-  className: ''
+  className: '',
+  orgName: ''
 })
 
 const pwdForm = reactive({
@@ -163,6 +170,7 @@ async function loadProfile() {
     form.email = res.email || ''
     form.grade = res.grade || ''
     form.className = res.className || ''
+    form.orgName = res.orgName || ''
   } catch (e) {
     console.error('[PROFILE] GET error:', e)
     ElMessage.error('获取用户信息失败')

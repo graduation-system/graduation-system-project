@@ -19,7 +19,7 @@
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="8" :lg="6">
-            <el-form-item label="主要面向专业">
+            <el-form-item label="专业">
               <el-input v-model="searchForm.majorName" placeholder="请输入专业" clearable />
             </el-form-item>
           </el-col>
@@ -66,7 +66,7 @@
     <el-table :data="tableData" stripe border v-loading="loading">
       <el-table-column prop="topicName" label="课题名称" show-overflow-tooltip />
       <el-table-column prop="teacherName" label="指导教师" width="100" />
-      <el-table-column prop="majorName" label="主要面向专业" width="140" />
+      <el-table-column prop="majorName" label="专业" width="140" />
       <el-table-column prop="selectionPhase" label="阶段" width="100">
         <template #default="{ row }">{{ phaseText(row.selectionPhase) }}</template>
       </el-table-column>
@@ -108,7 +108,7 @@
       <el-descriptions :column="2" border v-if="currentDetail">
         <el-descriptions-item label="课题名称" :span="2">{{ currentDetail.topicName }}</el-descriptions-item>
         <el-descriptions-item label="指导教师">{{ currentDetail.teacherName }}</el-descriptions-item>
-        <el-descriptions-item label="主要面向专业">{{ currentDetail.majorName }}</el-descriptions-item>
+        <el-descriptions-item label="专业">{{ currentDetail.majorName }}</el-descriptions-item>
         <el-descriptions-item label="阶段">{{ phaseText(currentDetail.selectionPhase) }}</el-descriptions-item>
         <el-descriptions-item label="志愿">{{ currentDetail.volunteerOrder }}</el-descriptions-item>
         <el-descriptions-item label="状态">

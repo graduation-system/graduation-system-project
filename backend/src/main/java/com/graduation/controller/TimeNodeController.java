@@ -12,8 +12,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -108,30 +106,40 @@ public class TimeNodeController {
         return merged;
     }
 
-    /** 校验单个时间范围及同一年级第一至四阶段的连续先后关系。 */
+    /**
+     * 校验当前编辑节点自身及其直接相邻阶段。
+     * 不扫描整个阶段链，避免编辑第4阶段时返回第1、2阶段的历史错误。
+     */
     private void validateSchedule(TimeNode candidate, Long excludeId) {
         if (candidate.getStartTime() != null && candidate.getEndTime() != null
                 && candidate.getEndTime().isBefore(candidate.getStartTime())) {
-            throw new IllegalArgumentException("结束时间不能早于开始时间");
+            throw new IllegalArgumentException("当前节点结束时间不能早于开始时间");
         }
         if (candidate.getNodeCode() == null || !candidate.getNodeCode().matches("^SELECTION_P[1-4].*")) return;
 
-        List<TimeNode> phases = new ArrayList<>(timeNodeService.list());
-        phases.removeIf(node -> excludeId != null && excludeId.equals(node.getId()));
-        phases.removeIf(node -> node.getNodeCode() == null || !node.getNodeCode().matches("^SELECTION_P[1-4].*")
-                || !java.util.Objects.equals(node.getTargetGrade(), candidate.getTargetGrade()));
-        phases.add(candidate);
-        phases.sort(Comparator.comparingInt(node -> Integer.parseInt(node.getNodeCode().replaceFirst("^SELECTION_P([1-4]).*", "$1"))));
+        int currentPhase = phaseNumber(candidate.getNodeCode());
+        List<TimeNode> sameGradePhases = timeNodeService.list().stream()
+                .filter(node -> excludeId == null || !excludeId.equals(node.getId()))
+                .filter(node -> node.getNodeCode() != null && node.getNodeCode().matches("^SELECTION_P[1-4].*"))
+                .filter(node -> java.util.Objects.equals(node.getTargetGrade(), candidate.getTargetGrade()))
+                .toList();
 
-        for (int index = 1; index < phases.size(); index++) {
-            TimeNode previous = phases.get(index - 1);
-            TimeNode current = phases.get(index);
-            int previousPhase = phaseNumber(previous.getNodeCode());
-            int currentPhase = phaseNumber(current.getNodeCode());
-            if (currentPhase == previousPhase + 1 && previous.getEndTime() != null && current.getStartTime() != null
-                    && current.getStartTime().isBefore(previous.getEndTime())) {
-                throw new IllegalArgumentException("第" + currentPhase + "阶段开始时间不能早于第" + previousPhase + "阶段结束时间");
-            }
+        TimeNode previous = sameGradePhases.stream()
+                .filter(node -> phaseNumber(node.getNodeCode()) == currentPhase - 1)
+                .findFirst().orElse(null);
+        if (previous != null && previous.getEndTime() != null && candidate.getStartTime() != null
+                && candidate.getStartTime().isBefore(previous.getEndTime())) {
+            throw new IllegalArgumentException("当前第" + currentPhase + "阶段开始时间不能早于第"
+                    + (currentPhase - 1) + "阶段结束时间");
+        }
+
+        TimeNode next = sameGradePhases.stream()
+                .filter(node -> phaseNumber(node.getNodeCode()) == currentPhase + 1)
+                .findFirst().orElse(null);
+        if (next != null && candidate.getEndTime() != null && next.getStartTime() != null
+                && next.getStartTime().isBefore(candidate.getEndTime())) {
+            throw new IllegalArgumentException("当前第" + currentPhase + "阶段结束时间不能晚于第"
+                    + (currentPhase + 1) + "阶段开始时间");
         }
     }
 
@@ -142,6 +150,11 @@ public class TimeNodeController {
     private void normalizeNewNode(com.graduation.entity.TimeNode node) {
         String nodeType = node.getNodeName() == null ? "" : node.getNodeName().trim();
         String targetGrade = node.getTargetGrade() == null ? "" : node.getTargetGrade().trim();
+        boolean selectionPhase = nodeType.equals("第一阶段") || nodeType.equals("第二阶段")
+                || nodeType.equals("第三阶段") || nodeType.equals("第四阶段");
+        if (selectionPhase && targetGrade.isEmpty()) {
+            throw new IllegalArgumentException("第一至第四阶段必须填写适用年级");
+        }
 
         String nodeCode = switch (nodeType) {
             case "第一阶段" -> "SELECTION_P1" + (targetGrade.isEmpty() ? "" : "_" + targetGrade);
@@ -234,9 +247,26 @@ public class TimeNodeController {
                 break;
             }
             case "double_apply": {
-                boolean open = timeNodeService.isNodeOpen("DOUBLE", actualGrade);
+                TimeNode node = timeNodeService.getByCodeAndGrade("DOUBLE", actualGrade);
+                boolean open = isNodeOpen(node);
                 result.put("allowed", open);
-                log.info("[check-action] double_apply -> isNodeOpen(DOUBLE, {})={}", actualGrade, open);
+                result.put("node", node);
+                if (open) {
+                    result.put("tip", "双创立项申请当前开放");
+                } else if (node == null) {
+                    result.put("tip", actualGrade == null || actualGrade.isBlank()
+                            ? "未配置双创立项申请时间节点，请联系管理员"
+                            : actualGrade + "级暂未配置双创立项申请时间节点，请联系管理员");
+                } else if (!Integer.valueOf(1).equals(node.getStatus())) {
+                    result.put("tip", "双创立项申请当前未开启，请关注后续通知");
+                } else if (node.getStartTime() != null && LocalDateTime.now().isBefore(node.getStartTime())) {
+                    result.put("tip", "双创立项申请尚未开始，开放时间：" + node.getStartTime());
+                } else if (node.getEndTime() != null && LocalDateTime.now().isAfter(node.getEndTime())) {
+                    result.put("tip", "双创立项申请已结束，截止时间：" + node.getEndTime());
+                } else {
+                    result.put("tip", "当前不在双创立项申请时间范围内");
+                }
+                log.info("[check-action] double_apply -> open={}, grade={}, tip={}", open, actualGrade, result.get("tip"));
                 break;
             }
             default:
@@ -244,4 +274,12 @@ public class TimeNodeController {
         }
         return R.ok(result);
     }
+
+    private boolean isNodeOpen(TimeNode node) {
+        if (node == null || !Integer.valueOf(1).equals(node.getStatus())) return false;
+        LocalDateTime now = LocalDateTime.now();
+        return (node.getStartTime() == null || !now.isBefore(node.getStartTime()))
+                && (node.getEndTime() == null || !now.isAfter(node.getEndTime()));
+    }
+
 }

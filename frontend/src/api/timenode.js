@@ -13,11 +13,11 @@ export function getTimeNodeById(id) {
 }
 
 export function createTimeNode(data) {
-  return request({ url: '/time-node', method: 'post', data })
+  return request({ url: '/time-node', method: 'post', data, skipErrorMessage: true })
 }
 
 export function updateTimeNode(data) {
-  return request({ url: '/time-node', method: 'put', data })
+  return request({ url: '/time-node', method: 'put', data, skipErrorMessage: true })
 }
 
 export function deleteTimeNode(id) {

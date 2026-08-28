@@ -160,6 +160,7 @@ async function checkTimeNode() {
   }
 }
 
+
 async function handleSubmit() {
   if (!qualAllowed.value) {
     ElMessage.warning(qualTip.value)
@@ -182,6 +183,8 @@ async function handleSubmit() {
   } catch (e) { /* silent */ } finally { submitting.value = false }
 }
 
-onMounted(() => { loadData(); checkTimeNode() })
+onMounted(async () => {
+  await Promise.all([loadData(), checkTimeNode()])
+})
 
 </script>

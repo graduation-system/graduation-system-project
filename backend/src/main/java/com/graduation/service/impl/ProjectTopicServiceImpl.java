@@ -68,8 +68,8 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         if (targetMajorIds.isEmpty()) {
             throw new RuntimeException("请至少选择一个面向专业");
         }
-        if (dto.getPrimaryTargetMajorId() == null || !targetMajorIds.contains(dto.getPrimaryTargetMajorId())) {
-            throw new RuntimeException("主要面向专业必须包含在面向专业中");
+        if (dto.getTargetGrade() == null || dto.getTargetGrade().isBlank()) {
+            throw new RuntimeException("请输入面向年级");
         }
 
         validateTeacherQualifications(teacherId, targetMajorIds);
@@ -78,8 +78,7 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         ProjectTopic topic = new ProjectTopic();
         topic.setTopicCode("TOPIC-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         topic.setTopicName(dto.getTopicName());
-        topic.setPrimaryTargetMajorId(dto.getPrimaryTargetMajorId());
-        topic.setPrimaryTargetMajorName(majors.get(dto.getPrimaryTargetMajorId()).getName());
+        topic.setTargetGrade(dto.getTargetGrade().trim());
         topic.setTargetMajorIds(joinIds(targetMajorIds));
         topic.setTargetMajorNames(targetMajorIds.stream().map(id -> majors.get(id).getName()).collect(Collectors.joining(",")));
         topic.setTopicType(dto.getTopicType());
@@ -159,7 +158,7 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
     }
 
     @Override
-    public PageResult<ProjectTopic> getAvailableTopicsPage(String topicName, String primaryTargetMajorName,
+    public PageResult<ProjectTopic> getAvailableTopicsPage(String topicName, String targetMajorName,
                                                             String topicType, Integer isEnterprise, String teacherName,
                                                             Integer page, Integer size) {
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
@@ -168,8 +167,8 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         if (topicName != null && !topicName.isEmpty()) {
             wrapper.like(ProjectTopic::getTopicName, topicName);
         }
-        if (primaryTargetMajorName != null && !primaryTargetMajorName.isEmpty()) {
-            wrapper.like(ProjectTopic::getPrimaryTargetMajorName, primaryTargetMajorName);
+        if (targetMajorName != null && !targetMajorName.isEmpty()) {
+            wrapper.like(ProjectTopic::getTargetMajorNames, targetMajorName);
         }
         if (topicType != null && !topicType.isEmpty()) {
             wrapper.eq(ProjectTopic::getTopicType, topicType);
@@ -187,6 +186,45 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
             new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size);
         com.baomidou.mybatisplus.extension.plugins.pagination.Page<ProjectTopic> result = page(pageParam, wrapper);
         
+        return new PageResult<>(result.getTotal(), result.getRecords(), result.getCurrent(), result.getSize());
+    }
+
+    @Override
+    public PageResult<ProjectTopic> getAvailableTopicsPageForStudent(SysUser student, String topicName,
+                                                                      String targetMajorName, String topicType,
+                                                                      Integer isEnterprise, String teacherName,
+                                                                      Integer page, Integer size) {
+        if (student == null || student.getOrgId() == null || student.getGrade() == null
+                || student.getGrade().isBlank()) {
+            return new PageResult<>(0L, java.util.Collections.emptyList(), page, size);
+        }
+
+        LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(ProjectTopic::getStatus, 1)
+                // 以已录取记录为准，不能用可能遗留的 selected_count 过滤待审核志愿。
+                .notExists("SELECT 1 FROM student_selection ss WHERE ss.topic_id = project_topic.id AND ss.status = 1")
+                // 学生专业必须在课题的面向专业列表中，且年级必须严格匹配。
+                .apply("FIND_IN_SET({0}, target_major_ids) > 0", student.getOrgId())
+                .eq(ProjectTopic::getTargetGrade, student.getGrade().trim());
+
+        if (topicName != null && !topicName.isBlank()) {
+            wrapper.like(ProjectTopic::getTopicName, topicName.trim());
+        }
+        if (targetMajorName != null && !targetMajorName.isBlank()) {
+            wrapper.like(ProjectTopic::getTargetMajorNames, targetMajorName.trim());
+        }
+        if (topicType != null && !topicType.isBlank()) {
+            wrapper.eq(ProjectTopic::getTopicType, topicType);
+        }
+        if (isEnterprise != null) {
+            wrapper.eq(ProjectTopic::getIsEnterprise, isEnterprise);
+        }
+        if (teacherName != null && !teacherName.isBlank()) {
+            wrapper.like(ProjectTopic::getTeacherName, teacherName.trim());
+        }
+        wrapper.orderByDesc(ProjectTopic::getCreateTime);
+
+        Page<ProjectTopic> result = page(new Page<>(page, size), wrapper);
         return new PageResult<>(result.getTotal(), result.getRecords(), result.getCurrent(), result.getSize());
     }
 

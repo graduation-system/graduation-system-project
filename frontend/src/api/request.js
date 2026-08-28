@@ -25,7 +25,10 @@ request.interceptors.response.use(
     if (res.code === 200) {
       return res.data
     }
-    ElMessage.error(res.msg || '请求失败')
+    // 时间节点保存接口由页面统一展示后端业务错误，避免拦截器和页面各提示一次。
+    if (!response.config.skipErrorMessage) {
+      ElMessage.error(res.msg || '请求失败')
+    }
     return Promise.reject(new Error(res.msg || '请求失败'))
   },
   error => {

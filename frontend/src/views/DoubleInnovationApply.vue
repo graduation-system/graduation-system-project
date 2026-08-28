@@ -12,6 +12,8 @@
       </template>
 
       <el-alert v-if="!doubleAllowed" :title="doubleTip" type="warning" :closable="false" class="status-alert" />
+      <el-alert v-else-if="hasApplied" :title="applicationTip" type="info" :closable="false" class="status-alert" />
+      <el-alert v-else-if="applicationTip" :title="applicationTip" type="success" :closable="false" class="status-alert" />
 
       <el-form ref="formRef" :model="formData" :rules="rules" label-position="top" class="apply-form">
         <el-form-item label="申请说明" prop="reason">
@@ -50,6 +52,7 @@ const uploading = ref(false)
 const hasApplied = ref(false)
 const doubleAllowed = ref(true)
 const doubleTip = ref('')
+const applicationTip = ref('')
 
 const formData = reactive({ reason: '', achievements: '', attachmentPath: '' })
 const fileList = ref([])
@@ -133,19 +136,32 @@ function resetForm() {
 async function checkStatus() {
   try {
     const res = await getMyDoubleInnovation()
-    hasApplied.value = !!res
+    const status = res?.status
+    if (status === 0) {
+      hasApplied.value = true
+      applicationTip.value = '您已有一条待审核的双创立项申请，审核完成前不能重复提交。'
+    } else if (status === 1) {
+      hasApplied.value = true
+      applicationTip.value = '您的双创立项申请已通过，无需重复提交。'
+    } else if (status === 2) {
+      // 被拒绝的申请允许重新提交，并明确告知学生当前限制状态。
+      hasApplied.value = false
+      applicationTip.value = '您上一次双创立项申请未通过，可以重新提交申请。'
+    } else {
+      hasApplied.value = false
+      applicationTip.value = ''
+    }
   } catch (e) { /* silent */ }
 }
 
 async function checkTimeNode() {
   try {
     const res = await checkAction('double_apply')
-    if (!res.allowed) {
-      doubleAllowed.value = false
-      doubleTip.value = '双创立项申请尚未开放'
-    }
+    doubleAllowed.value = !!res.allowed
+    doubleTip.value = res.allowed ? '' : (res.tip || '双创立项申请当前不可申请')
   } catch (e) {
-    doubleAllowed.value = true
+    doubleAllowed.value = false
+    doubleTip.value = '申请开放状态检查失败，请刷新页面重试或联系管理员'
   }
 }
 
