@@ -240,11 +240,13 @@ async function checkTimeNode() {
 
 async function loadQualifiedMajors() {
   try {
-    const [allMajors, qualsResult] = await Promise.all([getMajors(), getMyQualifications()])
+    const [allMajors, qualsResult] = await Promise.all([getMajors(), getMyQualifications({ current: 1, size: 1000 })])
     majors.value = allMajors || []
     const quals = qualsResult?.records || qualsResult || []
-    const approvedNames = new Set(quals.filter(q => q.status === 1).flatMap(q => String(q.majorNames || '').split(',').filter(Boolean)))
-    qualifiedMajors.value = majors.value.filter(major => approvedNames.has(major.name))
+    const approvedMajorIds = new Set(quals.flatMap(q => (q.reviewItems || []))
+      .filter(review => review.status === 1)
+      .map(review => String(review.majorId)))
+    qualifiedMajors.value = majors.value.filter(major => approvedMajorIds.has(String(major.id)))
   } catch (e) { /* silent */ }
 }
 

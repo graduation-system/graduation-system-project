@@ -16,7 +16,7 @@ public interface TeacherQualificationService extends IService<TeacherQualificati
     /**
      * 审核教师资格
      */
-    void review(Long id, Integer status, String reason, String rejectAttachmentPath, Long reviewerId);
+    void review(Long id, Long majorId, Integer status, String reason, String rejectAttachmentPath, Long reviewerId);
 
     /**
      * 撤销资格申报（待审核或不通过状态可撤销）

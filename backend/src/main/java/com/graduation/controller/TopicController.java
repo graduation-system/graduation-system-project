@@ -5,6 +5,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.graduation.dto.TopicDTO;
 import com.graduation.entity.ProjectTopic;
 import com.graduation.entity.SysUser;
+import com.graduation.entity.ProjectTopicMajorReview;
+import com.graduation.mapper.ProjectTopicMajorReviewMapper;
+import org.springframework.beans.BeanUtils;
 import com.graduation.result.PageResult;
 import com.graduation.result.R;
 import com.graduation.service.ProjectTopicService;
@@ -23,6 +26,7 @@ public class TopicController {
 
     private final ProjectTopicService topicService;
     private final SysUserService sysUserService;
+    private final ProjectTopicMajorReviewMapper topicMajorReviewMapper;
 
     @GetMapping("/page")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
@@ -31,21 +35,28 @@ public class TopicController {
                                              @RequestParam(required = false) Integer status,
                                              @RequestParam(required = false) String keyword,
                                              @RequestParam(defaultValue = "createTime") String sortField,
-                                             @RequestParam(defaultValue = "desc") String sortOrder) {
-        Page<ProjectTopic> page = new Page<>(current, size);
+                                             @RequestParam(defaultValue = "desc") String sortOrder, Authentication auth) {
+        SysUser currentUser = sysUserService.getByUsername(auth.getName());
+        boolean collegeAdmin = currentUser.getRoleCodes() != null && currentUser.getRoleCodes().contains("COLLEGE_ADMIN");
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
-        if (status != null) wrapper.eq(ProjectTopic::getStatus, status);
-        if (keyword != null && !keyword.isEmpty()) {
-            wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword).or().like(ProjectTopic::getTopicCode, keyword));
-        }
+        // 已撤销申请不进入审核列表，也不应再产生任何审核操作。
+        wrapper.ne(ProjectTopic::getStatus, 3);
+        String reviewScope = "SELECT 1 FROM project_topic_major_review r WHERE r.topic_id = project_topic.id"
+                + (collegeAdmin ? "" : " AND r.department_id = " + currentUser.getOrgId())
+                + (status == null ? "" : " AND r.status = " + status);
+        wrapper.exists(reviewScope);
+        if (keyword != null && !keyword.isEmpty()) wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword).or().like(ProjectTopic::getTopicCode, keyword));
         boolean ascending = "asc".equalsIgnoreCase(sortOrder);
-        switch (sortField) {
-            case "teacherName" -> wrapper.orderBy(true, ascending, ProjectTopic::getTeacherName);
-            case "topicName" -> wrapper.orderBy(true, ascending, ProjectTopic::getTopicName);
-            case "createTime" -> wrapper.orderBy(true, ascending, ProjectTopic::getCreateTime);
-            default -> wrapper.orderByDesc(ProjectTopic::getCreateTime);
+        switch (sortField) { case "teacherName" -> wrapper.orderBy(true, ascending, ProjectTopic::getTeacherName); case "topicName" -> wrapper.orderBy(true, ascending, ProjectTopic::getTopicName); case "createTime" -> wrapper.orderBy(true, ascending, ProjectTopic::getCreateTime); default -> wrapper.orderByDesc(ProjectTopic::getCreateTime); }
+        Page<ProjectTopic> result = topicService.page(new Page<>(current, size), wrapper);
+        // 保留课题原始的全部面向专业，用于页面展示；reviewItems 只放当前登录系部可审核的专业。
+        for (ProjectTopic topic : result.getRecords()) {
+            java.util.List<ProjectTopicMajorReview> reviewItems = topicMajorReviewMapper.selectByTopicId(topic.getId()).stream()
+                    .filter(review -> (collegeAdmin || java.util.Objects.equals(review.getDepartmentId(), currentUser.getOrgId()))
+                            && (status == null || java.util.Objects.equals(review.getStatus(), status)))
+                    .toList();
+            topic.setReviewItems(reviewItems);
         }
-        Page<ProjectTopic> result = topicService.page(page, wrapper);
         return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
     }
 
@@ -123,6 +134,7 @@ public class TopicController {
         }
         
         Page<ProjectTopic> result = topicService.page(page, wrapper);
+        result.getRecords().forEach(topic -> topic.setReviewItems(topicMajorReviewMapper.selectByTopicId(topic.getId())));
         return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
     }
 
@@ -144,9 +156,9 @@ public class TopicController {
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
     public R<Void> review(@PathVariable Long id, @PathVariable Integer status,
                            @RequestParam(required = false) String reason,
-                           @RequestParam(required = false) String rejectAttachmentPath, Authentication auth) {
+                           @RequestParam(required = false) String rejectAttachmentPath, @RequestParam Long majorId, Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
-        topicService.reviewTopic(id, status, reason, rejectAttachmentPath, user.getId());
+        topicService.reviewTopic(id, majorId, status, reason, rejectAttachmentPath, user.getId());
         return R.ok();
     }
 

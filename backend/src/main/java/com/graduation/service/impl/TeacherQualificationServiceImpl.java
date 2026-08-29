@@ -2,6 +2,7 @@ package com.graduation.service.impl;
 
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.graduation.dto.QualificationDTO;
 import com.graduation.entity.OperationLog;
 import com.graduation.entity.Organization;
@@ -11,6 +12,8 @@ import com.graduation.mapper.OperationLogMapper;
 import com.graduation.mapper.OrganizationMapper;
 import com.graduation.mapper.SysUserMapper;
 import com.graduation.mapper.TeacherQualificationMapper;
+import com.graduation.mapper.TeacherQualificationMajorReviewMapper;
+import com.graduation.entity.TeacherQualificationMajorReview;
 import com.graduation.service.TeacherQualificationService;
 import com.graduation.service.TimeNodeService;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +39,7 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
     private final SysUserMapper sysUserMapper;
     private final OrganizationMapper organizationMapper;
     private final TimeNodeService timeNodeService;
+    private final TeacherQualificationMajorReviewMapper qualificationMajorReviewMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -66,6 +70,7 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
         qualification.setAttachmentPath(dto.getAttachmentPath());
         qualification.setStatus(0);
         save(qualification);
+        for (Long majorId : majorIds) { Organization major=majors.get(majorId); TeacherQualificationMajorReview review=new TeacherQualificationMajorReview(); review.setQualificationId(qualification.getId()); review.setTeacherId(teacherId); review.setMajorId(majorId); review.setMajorName(major.getName()); review.setDepartmentId(major.getParentId()); review.setStatus(0); qualificationMajorReviewMapper.insert(review); }
 
         log.info("提交教师资格审核, teacherId={}, qualificationId={}", teacherId, qualification.getId());
         saveOperationLog(teacherId, teacher.getRealName(), "教师资格提交", "提交教师资格审核申请", "TEACHER_QUALIFICATION", qualification.getId());
@@ -73,28 +78,13 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void review(Long id, Integer status, String reason, String rejectAttachmentPath, Long reviewerId) {
-        TeacherQualification qualification = getById(id);
-        if (qualification == null) {
-            throw new RuntimeException("资格记录不存在");
-        }
-        if (qualification.getStatus() != 0) {
-            throw new RuntimeException("该记录已审核，无法重复操作");
-        }
-
-        qualification.setStatus(status);
-        qualification.setRejectReason(reason);
-        qualification.setRejectAttachmentPath(status == 2 ? rejectAttachmentPath : null);
-        qualification.setReviewerId(reviewerId);
-        qualification.setReviewTime(LocalDateTime.now());
-        updateById(qualification);
-
-        SysUser reviewer = sysUserMapper.selectById(reviewerId);
-        String reviewerName = reviewer != null ? reviewer.getRealName() : "系统";
-        String actionDesc = status == 1 ? "通过" : "拒绝";
-        log.info("审核教师资格, id={}, teacherId={}, status={}", id, qualification.getTeacherId(), status);
-        saveOperationLog(reviewerId, reviewerName, "教师资格审核", "教师资格审核" + actionDesc + ": " + StrUtil.nullToEmpty(reason), "TEACHER_QUALIFICATION", id);
+    public void review(Long id, Long majorId, Integer status, String reason, String rejectAttachmentPath, Long reviewerId) {
+        if(majorId==null) throw new RuntimeException("请选择要审核的专业"); if(status==null||(status!=1&&status!=2)) throw new RuntimeException("审核状态不正确"); TeacherQualification q=getById(id); if(q==null) throw new RuntimeException("资格记录不存在"); if(q.getStatus()!=null && q.getStatus()==3) throw new RuntimeException("该资格申报已撤销，不能再审核");
+        List<TeacherQualificationMajorReview> rs=qualificationMajorReviewMapper.selectByQualificationId(id); TeacherQualificationMajorReview target=rs.stream().filter(r->majorId==null||majorId.equals(r.getMajorId())).findFirst().orElse(null); if(target==null) throw new RuntimeException("该资质不申报此专业");
+        SysUser reviewer=sysUserMapper.selectById(reviewerId); boolean college=reviewer!=null&&reviewer.getRoleCodes()!=null&&reviewer.getRoleCodes().contains("COLLEGE_ADMIN"); if(!college&&(reviewer==null||reviewer.getOrgId()==null||!reviewer.getOrgId().equals(target.getDepartmentId()))) throw new RuntimeException("无权审核该专业的资质"); if(target.getStatus()!=0) throw new RuntimeException("该专业已审核，无法重复操作");
+        target.setStatus(status); target.setRejectReason(reason); target.setRejectAttachmentPath(status==2?rejectAttachmentPath:null); target.setReviewerId(reviewerId); target.setReviewTime(LocalDateTime.now()); qualificationMajorReviewMapper.updateById(target); refreshQualificationSummary(q); SysUser r=reviewer; saveOperationLog(reviewerId,r!=null?r.getRealName():"系统","教师资格审核","教师资格"+target.getMajorName()+"审核"+(status==1?"通过":"拒绝")+": "+StrUtil.nullToEmpty(reason),"TEACHER_QUALIFICATION",id);
     }
+    private void refreshQualificationSummary(TeacherQualification q) { List<TeacherQualificationMajorReview> rs=qualificationMajorReviewMapper.selectByQualificationId(q.getId()); boolean pass=rs.stream().anyMatch(r->r.getStatus()==1), pending=rs.stream().anyMatch(r->r.getStatus()==0), rejected=rs.stream().anyMatch(r->r.getStatus()==2); q.setStatus(pass && (pending || rejected) ? 4 : (pending ? 0 : (pass ? 1 : 2))); q.setRejectReason(rs.stream().filter(r->r.getStatus()==2&&r.getRejectReason()!=null).map(TeacherQualificationMajorReview::getRejectReason).findFirst().orElse(null)); q.setReviewTime(rs.stream().filter(r->r.getReviewTime()!=null).map(TeacherQualificationMajorReview::getReviewTime).max(LocalDateTime::compareTo).orElse(null)); updateById(q); }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -106,8 +96,13 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
         if (!teacherId.equals(qualification.getTeacherId())) {
             throw new RuntimeException("无权撤销该资格申报");
         }
-        if (qualification.getStatus() != 0) {
-            throw new RuntimeException("仅待审核状态的资格申报可以撤销");
+        if (qualificationMajorReviewMapper.selectCount(new LambdaQueryWrapper<TeacherQualificationMajorReview>()
+                .eq(TeacherQualificationMajorReview::getQualificationId, id)
+                .eq(TeacherQualificationMajorReview::getStatus, 1)) > 0) {
+            throw new RuntimeException("该资质申请已有专业审核通过，不能撤销；请保留已通过专业资格");
+        }
+        if (qualification.getStatus() != 0 && qualification.getStatus() != 2) {
+            throw new RuntimeException("仅待审核或全部不通过状态的资格申报可以撤销");
         }
 
         qualification.setStatus(3);
@@ -133,17 +128,15 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
             return false;
         }
         String targetKey = logicalMajorKey(targetMajor);
-        List<Long> approvedMajorIds = baseMapper.selectByTeacherId(teacherId).stream()
-                .filter(q -> Integer.valueOf(1).equals(q.getStatus()))
-                .flatMap(q -> parseMajorIds(q.getMajorIds()).stream())
-                .toList();
-        if (approvedMajorIds.isEmpty()) {
-            return false;
-        }
-        return organizationMapper.selectBatchIds(approvedMajorIds).stream()
-                .filter(org -> "MAJOR".equals(org.getOrgType()))
-                .map(this::logicalMajorKey)
-                .anyMatch(targetKey::equals);
+        return qualificationMajorReviewMapper.selectList(new LambdaQueryWrapper<TeacherQualificationMajorReview>()
+                        .eq(TeacherQualificationMajorReview::getTeacherId, teacherId)
+                        .eq(TeacherQualificationMajorReview::getMajorId, majorId)
+                        .eq(TeacherQualificationMajorReview::getStatus, 1))
+                .stream()
+                // 资格主申请已撤销时，其历史通过明细不得继续作为申报课题的资格。
+                .map(TeacherQualificationMajorReview::getQualificationId)
+                .map(this::getById)
+                .anyMatch(q -> q != null && !Integer.valueOf(3).equals(q.getStatus()));
     }
 
     private String logicalMajorKey(Organization organization) {

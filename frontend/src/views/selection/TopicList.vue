@@ -54,6 +54,7 @@
           <el-tag v-else type="info" size="small">否</el-tag>
         </template>
       </el-table-column>
+      <el-table-column label="企业相关文件" width="130"><template #default="{ row }"><div v-if="row.isEnterprise === 1 && getAttachmentList(row.enterpriseAttachmentPath).length"><el-button v-for="file in getAttachmentList(row.enterpriseAttachmentPath)" :key="file.path" link type="primary" @click="handlePreview(file.path)">查看</el-button></div><span v-else class="empty-text">无</span></template></el-table-column>
       <el-table-column label="教师" width="120" show-overflow-tooltip>
         <template #default="{ row }">
           <div class="teacher-cell">
@@ -106,6 +107,7 @@
       <el-button type="primary" :loading="submitting" :disabled="!selectionAllowed" @click="handleConfirm">确认选择</el-button>
     </template>
   </el-dialog>
+  <FilePreviewDialog v-model="previewVisible" :file-path="previewFilePath" />
   </div>
 </template>
 
@@ -115,6 +117,7 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { getAvailableTopicsPage, submitSelection, getMyPhase } from '@/api/selection'
+import FilePreviewDialog from '@/components/FilePreviewDialog.vue'
 
 const userStore = useUserStore()
 const loading = ref(false)
@@ -128,6 +131,8 @@ const availableTopics = ref([])
 const selectionAllowed = ref(true)
 const selectionTip = ref('')
 const currentPhaseLabel = ref('')
+const previewVisible = ref(false)
+const previewFilePath = ref('')
 
 const pagination = reactive({
   current: 1,
@@ -173,6 +178,17 @@ async function loadData() {
     availableTopics.value = tableData.value
   } catch (e) { /* silent */ } finally { loading.value = false }
 }
+
+function getAttachmentList(path) {
+  if (!path) return []
+  try {
+    const files = JSON.parse(path)
+    return Array.isArray(files) ? files.map(file => ({ name: file.originalName || file.name || '企业文件', path: file.path || file })).filter(file => file.path) : []
+  } catch (e) {
+    return path.startsWith('/') ? [{ name: path.split('/').pop() || '企业文件', path }] : []
+  }
+}
+function handlePreview(path) { previewFilePath.value = path; previewVisible.value = true }
 
 function handleSearch() {
   pagination.current = 1

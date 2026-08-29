@@ -5,6 +5,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.graduation.dto.QualificationDTO;
 import com.graduation.entity.SysUser;
 import com.graduation.entity.TeacherQualification;
+import com.graduation.entity.TeacherQualificationMajorReview;
+import com.graduation.mapper.TeacherQualificationMajorReviewMapper;
+import org.springframework.beans.BeanUtils;
 import com.graduation.result.PageResult;
 import com.graduation.result.R;
 import com.graduation.service.SysUserService;
@@ -33,6 +36,7 @@ public class QualificationController {
 
     private final TeacherQualificationService qualificationService;
     private final SysUserService sysUserService;
+    private final TeacherQualificationMajorReviewMapper qualificationMajorReviewMapper;
 
     @GetMapping("/page")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
@@ -40,19 +44,30 @@ public class QualificationController {
                                                      @RequestParam(defaultValue = "10") long size,
                                                      @RequestParam(required = false) Integer status,
                                                      @RequestParam(required = false) Long majorId,
-                                                     @RequestParam(required = false) String keyword) {
-        Page<TeacherQualification> page = new Page<>(current, size);
+                                                     @RequestParam(required = false) String keyword, Authentication auth) {
+        SysUser currentUser = sysUserService.getByUsername(auth.getName());
+        boolean collegeAdmin = currentUser.getRoleCodes() != null && currentUser.getRoleCodes().contains("COLLEGE_ADMIN");
         LambdaQueryWrapper<TeacherQualification> wrapper = new LambdaQueryWrapper<>();
-        if (status != null) wrapper.eq(TeacherQualification::getStatus, status);
-        if (majorId != null) wrapper.apply("FIND_IN_SET({0}, major_ids)", majorId);
-        if (keyword != null && !keyword.trim().isEmpty()) {
-            String value = keyword.trim();
-            wrapper.and(w -> w.like(TeacherQualification::getTeacherName, value)
-                    .or().like(TeacherQualification::getTeacherNo, value));
-        }
+        // 已撤销申请不进入审核列表，也不应再产生任何审核操作。
+        wrapper.ne(TeacherQualification::getStatus, 3);
+        String reviewScope = "SELECT 1 FROM teacher_qualification_major_review r WHERE r.qualification_id = teacher_qualification.id"
+                + (collegeAdmin ? "" : " AND r.department_id = " + currentUser.getOrgId())
+                + (status == null ? "" : " AND r.status = " + status)
+                + (majorId == null ? "" : " AND r.major_id = " + majorId);
+        wrapper.exists(reviewScope);
+        if (keyword != null && !keyword.trim().isEmpty()) { String value=keyword.trim(); wrapper.and(w -> w.like(TeacherQualification::getTeacherName,value).or().like(TeacherQualification::getTeacherNo,value)); }
         wrapper.orderByDesc(TeacherQualification::getCreateTime);
-        Page<TeacherQualification> result = qualificationService.page(page, wrapper);
-        return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
+        Page<TeacherQualification> result=qualificationService.page(new Page<>(current,size),wrapper);
+        // 保留申请的全部申报专业，用于页面展示；reviewItems 只放当前登录系部可审核的专业。
+        for (TeacherQualification qualification : result.getRecords()) {
+            java.util.List<TeacherQualificationMajorReview> reviewItems = qualificationMajorReviewMapper.selectByQualificationId(qualification.getId()).stream()
+                    .filter(review -> (collegeAdmin || java.util.Objects.equals(review.getDepartmentId(), currentUser.getOrgId()))
+                            && (status == null || java.util.Objects.equals(review.getStatus(), status))
+                            && (majorId == null || java.util.Objects.equals(review.getMajorId(), majorId)))
+                    .toList();
+            qualification.setReviewItems(reviewItems);
+        }
+        return R.ok(new PageResult<>(result.getTotal(),result.getRecords(),current,size));
     }
 
     @GetMapping("/my")
@@ -99,6 +114,7 @@ public class QualificationController {
             wrapper.orderByDesc(TeacherQualification::getCreateTime);
         }
         Page<TeacherQualification> result = qualificationService.page(page, wrapper);
+        result.getRecords().forEach(qualification -> qualification.setReviewItems(qualificationMajorReviewMapper.selectByQualificationId(qualification.getId())));
         return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
     }
 
@@ -114,9 +130,9 @@ public class QualificationController {
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
     public R<Void> review(@PathVariable Long id, @PathVariable Integer status,
                            @RequestParam(required = false) String reason,
-                           @RequestParam(required = false) String rejectAttachmentPath, Authentication auth) {
+                           @RequestParam(required = false) String rejectAttachmentPath, @RequestParam Long majorId, Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
-        qualificationService.review(id, status, reason, rejectAttachmentPath, user.getId());
+        qualificationService.review(id, majorId, status, reason, rejectAttachmentPath, user.getId());
         return R.ok();
     }
 
@@ -133,7 +149,7 @@ public class QualificationController {
     public R<List<TeacherQualification>> list(@RequestParam(required = false) Long majorId) {
         LambdaQueryWrapper<TeacherQualification> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(TeacherQualification::getStatus, 1);
-        if (majorId != null) wrapper.apply("FIND_IN_SET({0}, major_ids)", majorId);
+        if (majorId != null) wrapper.exists("SELECT 1 FROM teacher_qualification_major_review r WHERE r.qualification_id = teacher_qualification.id AND r.major_id = " + majorId + " AND r.status = 1");
         wrapper.orderByDesc(TeacherQualification::getCreateTime);
         return R.ok(qualificationService.list(wrapper));
     }

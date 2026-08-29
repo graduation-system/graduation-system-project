@@ -32,8 +32,8 @@ export function submitTopic(data) {
   return request({ url: '/topic/submit', method: 'post', data })
 }
 
-export function reviewTopic(id, status, reason, rejectAttachmentPath) {
-  return request({ url: `/topic/review/${id}/${status}`, method: 'post', params: { ...(reason ? { reason } : {}), ...(rejectAttachmentPath ? { rejectAttachmentPath } : {}) } })
+export function reviewTopic(id, status, reason, rejectAttachmentPath, majorId) {
+  return request({ url: `/topic/review/${id}/${status}`, method: 'post', params: { ...(reason ? { reason } : {}), ...(rejectAttachmentPath ? { rejectAttachmentPath } : {}), ...(majorId ? { majorId } : {}) } })
 }
 
 export function withdrawTopic(id) {

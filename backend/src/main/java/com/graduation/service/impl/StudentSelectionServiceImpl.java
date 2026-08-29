@@ -12,6 +12,7 @@ import com.graduation.vo.StudentSelectionVO;
 import com.graduation.mapper.MentorAssignmentMapper;
 import com.graduation.mapper.OperationLogMapper;
 import com.graduation.mapper.ProjectTopicMapper;
+import com.graduation.mapper.ProjectTopicMajorReviewMapper;
 import com.graduation.mapper.OrganizationMapper;
 import com.graduation.mapper.StudentSelectionMapper;
 import com.graduation.mapper.SysUserMapper;
@@ -41,6 +42,7 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     private final MentorAssignmentMapper assignmentMapper;
     private final SysUserMapper sysUserMapper;
     private final ProjectTopicMapper projectTopicMapper;
+    private final ProjectTopicMajorReviewMapper topicMajorReviewMapper;
     private final OrganizationMapper organizationMapper;
     private final TimeNodeService timeNodeService;
     private final CacheHelper cacheHelper;
@@ -111,8 +113,8 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             if (topic == null) {
                 throw new RuntimeException("课题不存在: id=" + vol.getTopicId());
             }
-            if (topic.getStatus() != 1) {
-                throw new RuntimeException("课题未审核通过，无法选择: " + topic.getTopicName());
+            if (Integer.valueOf(3).equals(topic.getStatus())) {
+                throw new RuntimeException("课题已撤销，无法选择: " + topic.getTopicName());
             }
             if (!isTopicVisibleToStudent(topic, student)) {
                 throw new RuntimeException("您不符合该课题的面向专业或年级要求: " + topic.getTopicName());
@@ -164,11 +166,11 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         if (student.getOrgId() == null || student.getGrade() == null || student.getGrade().isBlank()) {
             return false;
         }
-        boolean majorMatched = topic.getTargetMajorIds() != null
-                && !topic.getTargetMajorIds().isBlank()
-                && java.util.Arrays.stream(topic.getTargetMajorIds().split(","))
-                .map(String::trim)
-                .anyMatch(String.valueOf(student.getOrgId())::equals);
+        // 最终提交必须再次按“课题 + 学生专业”的审核明细校验，不能只信任课题主表或前端列表。
+        boolean majorMatched = topicMajorReviewMapper.selectCount(new LambdaQueryWrapper<ProjectTopicMajorReview>()
+                .eq(ProjectTopicMajorReview::getTopicId, topic.getId())
+                .eq(ProjectTopicMajorReview::getMajorId, student.getOrgId())
+                .eq(ProjectTopicMajorReview::getStatus, 1)) > 0;
         boolean gradeMatched = topic.getTargetGrade() != null
                 && !topic.getTargetGrade().isBlank()
                 && student.getGrade().trim().equals(topic.getTargetGrade().trim());

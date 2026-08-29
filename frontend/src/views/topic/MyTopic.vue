@@ -47,7 +47,7 @@
       <el-table-column prop="status" label="状态" width="90">
         <template #default="{ row }"><el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag></template>
       </el-table-column>
-      <el-table-column prop="rejectReason" label="驳回原因" show-overflow-tooltip />
+      <el-table-column label="专业审核结果" width="190"><template #default="{ row }"><div class="review-tags"><el-button v-if="(row.reviewItems || []).length" link type="primary" size="small" @click="openReviewDetails(row)">详情</el-button><span v-else class="empty-text">暂无审核明细</span></div></template></el-table-column>
       <el-table-column label="课题文件" width="140">
         <template #default="{ row }">
           <div v-if="getAttachmentList(row.attachmentPath).length > 0" class="attachment-list">
@@ -139,6 +139,7 @@
       <el-button v-if="!isDetail" type="primary" @click="handleSubmit">提交</el-button>
     </template>
   </el-dialog>
+  <el-dialog v-model="reviewDetailVisible" title="各专业课题审核结果" width="680px"><el-table :data="currentReviewItems" border size="small"><el-table-column prop="majorName" label="面向专业" width="160"/><el-table-column label="审核状态" width="100"><template #default="{row}"><el-tag :type="statusType(row.status)">{{statusText(row.status)}}</el-tag></template></el-table-column><el-table-column prop="rejectReason" label="不通过原因" show-overflow-tooltip/><el-table-column label="示例文件" width="90"><template #default="{row}"><el-button v-if="row.rejectAttachmentPath" link type="primary" @click="handleFileAction(row.rejectAttachmentPath.split('/').pop(),row.rejectAttachmentPath)">查看</el-button><span v-else>无</span></template></el-table-column></el-table></el-dialog>
   <FilePreviewDialog v-model="previewVisible" :file-path="previewFilePath" />
 </template>
 
@@ -156,6 +157,8 @@ const loading = ref(false)
 const tableData = ref([])
 const previewVisible = ref(false)
 const previewFilePath = ref('')
+const reviewDetailVisible = ref(false)
+const currentReviewItems = ref([])
 const majors = ref([])
 const qualifiedMajors = ref([])
 const dialogVisible = ref(false)
@@ -196,8 +199,9 @@ const rules = {
   expectedResult: [{ required: true, message: '请输入预期成果', trigger: 'blur' }]
 }
 
-function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger', 3: 'info' }[s] || 'info' }
-function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过', 3: '已撤销' }[s] || '未知' }
+function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger', 3: 'info', 4: 'warning' }[s] || 'info' }
+function statusText(s) { return { 0: '待审核', 1: '通过', 2: '不通过', 3: '已撤销', 4: '部分通过' }[s] || '未知' }
+function openReviewDetails(row) { currentReviewItems.value = row.reviewItems || []; reviewDetailVisible.value = true }
 function getMajorNames(row) {
   const majorMap = new Map((majors.value || []).map(major => [String(major.id), major.name]))
   const ids = String(row?.targetMajorIds || '').split(',').map(v => v.trim()).filter(Boolean)
@@ -282,10 +286,12 @@ async function loadMajors() {
 
 async function loadQualifiedMajors() {
   try {
-    const qualsResult = await getMyQualifications()
+    const qualsResult = await getMyQualifications({ current: 1, size: 1000 })
     const quals = qualsResult?.records || qualsResult || []
-    const approvedNames = new Set(quals.filter(q => q.status === 1).flatMap(q => String(q.majorNames || '').split(',').filter(Boolean)))
-    qualifiedMajors.value = (majors.value || []).filter(major => approvedNames.has(major.name))
+    const approvedMajorIds = new Set(quals.flatMap(q => (q.reviewItems || []))
+      .filter(review => review.status === 1)
+      .map(review => String(review.majorId)))
+    qualifiedMajors.value = (majors.value || []).filter(major => approvedMajorIds.has(String(major.id)))
   } catch (e) { /* silent */ }
 }
 
@@ -362,6 +368,7 @@ onMounted(() => {
 .card-header { display:flex; justify-content:space-between; align-items:center; font-weight:600; font-size:16px; }
 .search-bar { display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap; align-items:center; }
 .pagination-container { display:flex; justify-content:center; margin-top:20px; }
+.review-tags { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
 .major-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .empty-text { color: #c0c4cc; }
 

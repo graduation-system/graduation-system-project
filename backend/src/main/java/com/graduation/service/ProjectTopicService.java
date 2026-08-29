@@ -18,7 +18,7 @@ public interface ProjectTopicService extends IService<ProjectTopic> {
     /**
      * 审核课题
      */
-    void reviewTopic(Long id, Integer status, String reason, String rejectAttachmentPath, Long reviewerId);
+    void reviewTopic(Long id, Long majorId, Integer status, String reason, String rejectAttachmentPath, Long reviewerId);
 
     /**
      * 获取所有已审核通过的课题（带类型和关键词过滤）

@@ -14,6 +14,8 @@ import com.graduation.entity.TeacherQualification;
 import com.graduation.mapper.OperationLogMapper;
 import com.graduation.mapper.OrganizationMapper;
 import com.graduation.mapper.ProjectTopicMapper;
+import com.graduation.mapper.ProjectTopicMajorReviewMapper;
+import com.graduation.entity.ProjectTopicMajorReview;
 import com.graduation.mapper.SysUserMapper;
 import com.graduation.result.PageResult;
 import com.graduation.service.ProjectTopicService;
@@ -48,6 +50,7 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
     private final TimeNodeService timeNodeService;
     private final TeacherQualificationService teacherQualificationService;
     private final CacheHelper cacheHelper;
+    private final ProjectTopicMajorReviewMapper topicMajorReviewMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -94,6 +97,7 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         topic.setStatus(0);
         topic.setSelectedCount(0);
         save(topic);
+        for (Long majorId : targetMajorIds) { Organization major = majors.get(majorId); ProjectTopicMajorReview review = new ProjectTopicMajorReview(); review.setTopicId(topic.getId()); review.setMajorId(majorId); review.setMajorName(major.getName()); review.setDepartmentId(major.getParentId()); review.setStatus(0); topicMajorReviewMapper.insert(review); }
 
         cacheHelper.clearAfterCommit("availableTopics");
 
@@ -103,36 +107,23 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void reviewTopic(Long id, Integer status, String reason, String rejectAttachmentPath, Long reviewerId) {
-        ProjectTopic topic = getById(id);
-        if (topic == null) {
-            throw new RuntimeException("课题不存在");
-        }
-        if (topic.getStatus() != 0) {
-            throw new RuntimeException("该课题已审核，无法重复操作");
-        }
-
-        topic.setStatus(status);
-        topic.setRejectReason(reason);
-        topic.setRejectAttachmentPath(status == 2 ? rejectAttachmentPath : null);
-        topic.setReviewerId(reviewerId);
-        topic.setReviewTime(LocalDateTime.now());
-        updateById(topic);
-
-        cacheHelper.clearAfterCommit("availableTopics");
-
-        SysUser reviewer = sysUserMapper.selectById(reviewerId);
-        String reviewerName = reviewer != null ? reviewer.getRealName() : "系统";
-        String actionDesc = status == 1 ? "通过" : "拒绝";
-        log.info("审核课题, id={}, topicName={}, status={}, reviewer={}", id, topic.getTopicName(), status, reviewerName);
-        saveOperationLog(reviewerId, reviewerName, "课题审核", "课题审核" + actionDesc + ": " + StrUtil.nullToEmpty(reason), "PROJECT_TOPIC", id);
+    public void reviewTopic(Long id, Long majorId, Integer status, String reason, String rejectAttachmentPath, Long reviewerId) {
+        if (majorId == null) throw new RuntimeException("请选择要审核的专业");
+        if (status == null || (status != 1 && status != 2)) throw new RuntimeException("审核状态不正确");
+        ProjectTopic topic=getById(id); if(topic==null) throw new RuntimeException("课题不存在"); if(topic.getStatus()!=null && topic.getStatus()==3) throw new RuntimeException("该课题已撤销，不能再审核");
+        List<ProjectTopicMajorReview> rs=topicMajorReviewMapper.selectByTopicId(id); ProjectTopicMajorReview target=rs.stream().filter(r->majorId==null||majorId.equals(r.getMajorId())).findFirst().orElse(null);
+        if(target==null) throw new RuntimeException("该课题不面向此专业"); SysUser reviewer=sysUserMapper.selectById(reviewerId); boolean college=reviewer!=null&&reviewer.getRoleCodes()!=null&&reviewer.getRoleCodes().contains("COLLEGE_ADMIN");
+        if(!college&&(reviewer==null||reviewer.getOrgId()==null||!reviewer.getOrgId().equals(target.getDepartmentId()))) throw new RuntimeException("无权审核该专业的课题"); if(target.getStatus()!=0) throw new RuntimeException("该专业已审核，无法重复操作");
+        target.setStatus(status); target.setRejectReason(reason); target.setRejectAttachmentPath(status==2?rejectAttachmentPath:null); target.setReviewerId(reviewerId); target.setReviewTime(LocalDateTime.now()); topicMajorReviewMapper.updateById(target); refreshTopicSummary(topic); cacheHelper.clearAfterCommit("availableTopics");
+        saveOperationLog(reviewerId,reviewer!=null?reviewer.getRealName():"系统","课题审核","课题"+target.getMajorName()+"审核"+(status==1?"通过":"拒绝")+": "+StrUtil.nullToEmpty(reason),"PROJECT_TOPIC",id);
     }
+    private void refreshTopicSummary(ProjectTopic topic) { List<ProjectTopicMajorReview> rs=topicMajorReviewMapper.selectByTopicId(topic.getId()); boolean pass=rs.stream().anyMatch(r->r.getStatus()==1), pending=rs.stream().anyMatch(r->r.getStatus()==0), rejected=rs.stream().anyMatch(r->r.getStatus()==2); topic.setStatus(pass && (pending || rejected) ? 4 : (pending ? 0 : (pass ? 1 : 2))); topic.setRejectReason(rs.stream().filter(r->r.getStatus()==2&&r.getRejectReason()!=null).map(ProjectTopicMajorReview::getRejectReason).findFirst().orElse(null)); topic.setReviewTime(rs.stream().filter(r->r.getReviewTime()!=null).map(ProjectTopicMajorReview::getReviewTime).max(LocalDateTime::compareTo).orElse(null)); updateById(topic); }
 
     @Override
     @Cacheable(value = "availableTopics", key = "new org.springframework.cache.interceptor.SimpleKey(#type, #keyword)")
     public List<ProjectTopic> getAvailableTopics(String type, String keyword) {
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(ProjectTopic::getStatus, 1);
+        wrapper.in(ProjectTopic::getStatus, 1, 4).exists("SELECT 1 FROM project_topic_major_review r WHERE r.topic_id = project_topic.id AND r.status = 1");
         if (type != null && !type.isEmpty()) {
             wrapper.eq(ProjectTopic::getTopicType, type);
         }
@@ -147,7 +138,7 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
     @Cacheable(value = "availableTopics", key = "new org.springframework.cache.interceptor.SimpleKey('teacher', #teacherId, #keyword)")
     public List<ProjectTopic> getAvailableTopicsByTeacher(Long teacherId, String keyword) {
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(ProjectTopic::getStatus, 1)
+        wrapper.in(ProjectTopic::getStatus, 1, 4)
                 .eq(ProjectTopic::getTeacherId, teacherId);
         if (keyword != null && !keyword.isEmpty()) {
             wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword)
@@ -162,7 +153,7 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
                                                             String topicType, Integer isEnterprise, String teacherName,
                                                             Integer page, Integer size) {
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(ProjectTopic::getStatus, 1);
+        wrapper.in(ProjectTopic::getStatus, 1, 4).exists("SELECT 1 FROM project_topic_major_review r WHERE r.topic_id = project_topic.id AND r.status = 1");
         
         if (topicName != null && !topicName.isEmpty()) {
             wrapper.like(ProjectTopic::getTopicName, topicName);
@@ -200,11 +191,12 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         }
 
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(ProjectTopic::getStatus, 1)
+        // 总表状态只是汇总；学生可见性严格取决于“该学生专业”的审核明细是否通过。
+        wrapper.ne(ProjectTopic::getStatus, 3)
                 // 以已录取记录为准，不能用可能遗留的 selected_count 过滤待审核志愿。
                 .notExists("SELECT 1 FROM student_selection ss WHERE ss.topic_id = project_topic.id AND ss.status = 1")
                 // 学生专业必须在课题的面向专业列表中，且年级必须严格匹配。
-                .apply("FIND_IN_SET({0}, target_major_ids) > 0", student.getOrgId())
+                .apply("EXISTS (SELECT 1 FROM project_topic_major_review r WHERE r.topic_id = project_topic.id AND r.major_id = {0} AND r.status = 1)", student.getOrgId())
                 .eq(ProjectTopic::getTargetGrade, student.getGrade().trim());
 
         if (topicName != null && !topicName.isBlank()) {
