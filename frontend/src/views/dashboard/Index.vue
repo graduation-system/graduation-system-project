@@ -16,18 +16,25 @@
     </el-row>
 
     <!-- 图表区域 -->
-    <el-row :gutter="20" style="margin-top: 20px;">
+    <div class="dashboard-toolbar">
+      <span>统计年级</span>
+      <el-select v-model="selectedGrade" clearable placeholder="全部年级" style="width: 150px" @change="handleGradeChange">
+        <el-option v-for="grade in dashboardGrades" :key="grade" :label="`${grade}级`" :value="grade" />
+      </el-select>
+      <span class="dashboard-hint">课题按目标年级和专业审核通过范围统计，学生进度按所属专业归系。</span>
+    </div>
+    <el-row :gutter="20" style="margin-top: 12px;">
       <el-col :xs="24" :lg="12">
         <el-card shadow="hover">
           <template #header>
-            <div class="card-header"><span>各课题选题人数（前 10）</span><el-button link type="primary" @click="openTopicDetail">查看详情</el-button></div>
+            <div class="card-header"><span>课题占用情况（前 10）</span><el-button link type="primary" @click="openTopicDetail">查看详情</el-button></div>
           </template>
           <v-chart :option="barChartOption" autoresize style="height: 360px;" />
         </el-card>
       </el-col>
       <el-col :xs="24" :lg="12">
         <el-card shadow="hover">
-          <template #header><span>选题状态分布</span></template>
+          <template #header><span>学生选题进度分布</span></template>
           <v-chart :option="pieChartOption" autoresize style="height: 320px;" />
         </el-card>
       </el-col>
@@ -36,13 +43,13 @@
     <el-row :gutter="20" style="margin-top: 20px;">
       <el-col :xs="24" :lg="12">
         <el-card shadow="hover">
-          <template #header><span>课题类型分布</span></template>
+          <template #header><span>可选课题类型分布</span></template>
           <v-chart :option="typePieChartOption" autoresize style="height: 320px;" />
         </el-card>
       </el-col>
       <el-col :xs="24" :lg="12">
         <el-card shadow="hover">
-          <template #header><span>各系选题进度</span></template>
+          <template #header><span>各系学生选题进度</span></template>
           <v-chart :option="deptBarChartOption" autoresize style="height: 360px;" />
         </el-card>
       </el-col>
@@ -88,7 +95,9 @@
       <el-table :data="filteredTopicSelectionData" stripe max-height="460" @sort-change="handleTopicSortChange">
         <el-table-column type="index" label="#" width="60" />
         <el-table-column prop="name" label="课题名称" min-width="360" show-overflow-tooltip sortable="custom" />
-        <el-table-column prop="value" label="已选人数" width="140" align="right" sortable="custom" />
+        <el-table-column prop="status" label="占用状态" width="140" align="center" sortable="custom">
+          <template #default="{ row }"><el-tag :type="row.value ? 'danger' : 'success'">{{ row.status }}</el-tag></template>
+        </el-table-column>
       </el-table>
       <el-empty v-if="!topicDetailLoading && filteredTopicSelectionData.length === 0" description="未找到匹配课题" />
       <div v-if="topicDetailLoading" class="dialog-loading"><el-icon class="is-loading"><Loading /></el-icon>正在加载...</div>
@@ -105,11 +114,13 @@ import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { BarChart, PieChart } from 'echarts/charts'
 import { TitleComponent, TooltipComponent, LegendComponent, GridComponent, DataZoomComponent } from 'echarts/components'
-import { getDashboardStats, getRecentSelections, getTopicSelection, getTopicSelectionDetails, getSelectionStatus, getTopicType, getDeptProgress } from '@/api/dashboard'
+import { getDashboardStats, getDashboardGrades, getRecentSelections, getTopicSelection, getTopicSelectionDetails, getSelectionStatus, getTopicType, getDeptProgress } from '@/api/dashboard'
 
 use([CanvasRenderer, BarChart, PieChart, TitleComponent, TooltipComponent, LegendComponent, GridComponent, DataZoomComponent])
 
 const stats = ref({})
+const dashboardGrades = ref([])
+const selectedGrade = ref('')
 const recentData = ref([])
 const recentLoading = ref(false)
 const recentPagination = ref({ current: 1, size: 10, total: 0 })
@@ -122,6 +133,8 @@ const topicDetailLoading = ref(false)
 const topicDetailData = ref([])
 const topicKeyword = ref('')
 const topicSort = ref({ prop: 'value', order: 'descending' })
+
+const dashboardParams = computed(() => selectedGrade.value ? { grade: selectedGrade.value } : {})
 
 const statsCards = [
   { key: 'totalStudents', label: '学生总数', icon: 'User', color: '#409eff' },
@@ -145,21 +158,25 @@ const filteredTopicSelectionData = computed(() => {
 })
 
 const barChartOption = computed(() => ({
-  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-  xAxis: { type: 'value', minInterval: 1 },
+  tooltip: {
+    trigger: 'axis', axisPointer: { type: 'shadow' },
+    formatter: params => {
+      const item = topicSelectionData.value[params[0]?.dataIndex] || {}
+      return `${item.name || ''}<br/>占用状态：${item.status || '可选'}`
+    }
+  },
+  legend: { bottom: 0 },
+  xAxis: { type: 'value', min: 0, max: 1, minInterval: 1, axisLabel: { formatter: value => value ? '1' : '0' } },
   yAxis: {
-    type: 'category',
-    inverse: true,
+    type: 'category', inverse: true,
     data: topicSelectionData.value.map(item => item.name),
     axisLabel: { width: 145, overflow: 'truncate', fontSize: 11 }
   },
-  series: [{
-    name: '已选人数', type: 'bar', barMaxWidth: 28,
-    data: topicSelectionData.value.map(item => item.value),
-    itemStyle: { color: '#409eff' },
-    label: { show: true, position: 'right' }
-  }],
-  grid: { left: 165, right: 45, top: 18, bottom: 20, containLabel: false }
+  series: [
+    { name: '已选', type: 'bar', stack: 'occupation', barMaxWidth: 28, data: topicSelectionData.value.map(item => item.value ? 1 : 0), itemStyle: { color: '#f56c6c' } },
+    { name: '可选', type: 'bar', stack: 'occupation', barMaxWidth: 28, data: topicSelectionData.value.map(item => item.value ? 0 : 1), itemStyle: { color: '#67c23a' } }
+  ],
+  grid: { left: 165, right: 35, top: 18, bottom: 45, containLabel: false }
 }))
 
 const pieChartOption = computed(() => ({
@@ -228,7 +245,21 @@ async function openTopicDetail() {
   topicKeyword.value = ''
   if (topicDetailData.value.length) return
   topicDetailLoading.value = true
-  try { topicDetailData.value = await getTopicSelectionDetails() } catch (e) { /* 请求错误已由拦截器提示 */ } finally { topicDetailLoading.value = false }
+  try { topicDetailData.value = await getTopicSelectionDetails(dashboardParams.value) } catch (e) { /* 请求错误已由拦截器提示 */ } finally { topicDetailLoading.value = false }
+}
+
+async function loadDashboardData() {
+  const params = dashboardParams.value
+  try { stats.value = await getDashboardStats(params) } catch (e) { /* silent */ }
+  try { topicSelectionData.value = await getTopicSelection(params) } catch (e) { /* silent */ }
+  try { selectionStatusData.value = await getSelectionStatus(params) } catch (e) { /* silent */ }
+  try { topicTypeData.value = await getTopicType(params) } catch (e) { /* silent */ }
+  try { deptProgressData.value = await getDeptProgress(params) } catch (e) { /* silent */ }
+}
+
+function handleGradeChange() {
+  topicDetailData.value = []
+  loadDashboardData()
 }
 
 function handleTopicSortChange({ prop, order }) {
@@ -237,11 +268,8 @@ function handleTopicSortChange({ prop, order }) {
 
 onMounted(async () => {
   loadRecentSelections()
-  try { stats.value = await getDashboardStats() } catch (e) { /* silent */ }
-  try { topicSelectionData.value = await getTopicSelection() } catch (e) { /* silent */ }
-  try { selectionStatusData.value = await getSelectionStatus() } catch (e) { /* silent */ }
-  try { topicTypeData.value = await getTopicType() } catch (e) { /* silent */ }
-  try { deptProgressData.value = await getDeptProgress() } catch (e) { /* silent */ }
+  try { dashboardGrades.value = await getDashboardGrades() } catch (e) { /* silent */ }
+  await loadDashboardData()
 })
 </script>
 
@@ -252,10 +280,12 @@ onMounted(async () => {
   .stat-value { font-size: 28px; font-weight: 700; color: #303133; }
   .stat-label { font-size: 13px; color: #909399; margin-top: 4px; }
   .card-header { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 16px; }
+  .dashboard-toolbar { display: flex; align-items: center; gap: 10px; color: #606266; font-size: 14px; }
+  .dashboard-hint { color: #909399; font-size: 13px; }
   .pagination-wrap { display: flex; justify-content: flex-end; margin-top: 16px; }
   .topic-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
   .topic-total { color: #909399; font-size: 13px; white-space: nowrap; }
   .dialog-loading { display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 100px; color: #909399; }
-  @media (max-width: 768px) { .topic-toolbar { align-items: flex-start; flex-direction: column; } }
+  @media (max-width: 768px) { .topic-toolbar, .dashboard-toolbar { align-items: flex-start; flex-direction: column; } }
 }
 </style>

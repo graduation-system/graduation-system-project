@@ -26,6 +26,7 @@ public class DashboardController {
 
     private final TeacherQualificationMapper qualMapper;
     private final ProjectTopicMapper topicMapper;
+    private final ProjectTopicMajorReviewMapper topicMajorReviewMapper;
     private final StudentSelectionMapper selectionMapper;
     private final MentorAssignmentMapper assignmentMapper;
     private final SysUserMapper userMapper;
@@ -347,30 +348,53 @@ public class DashboardController {
         return item;
     }
 
+    /**
+     * 看板可选年级。所有图表均按学生年级 / 课题目标年级统一过滤。
+     */
+    @GetMapping("/grades")
+    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<List<String>> dashboardGrades() {
+        return R.ok(userMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                        .like(SysUser::getRoleCodes, "STUDENT")
+                        .isNotNull(SysUser::getGrade))
+                .stream()
+                .map(SysUser::getGrade)
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(grade -> !grade.isEmpty())
+                .distinct()
+                .sorted(Comparator.reverseOrder())
+                .collect(Collectors.toList()));
+    }
+
     @GetMapping("/stats")
-    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
-    public R<Map<String, Object>> stats() {
+    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<Map<String, Object>> stats(@RequestParam(required = false) String grade) {
+        String targetGrade = normalizeGrade(grade);
+        List<SysUser> students = studentsOfGrade(targetGrade);
+        List<ProjectTopic> availableTopics = availableTopicsOfGrade(targetGrade);
+        Set<Long> studentIds = students.stream().map(SysUser::getId).collect(Collectors.toSet());
+        int selectedStudents = selectedStudentIds(targetGrade, studentIds).size();
+
         Map<String, Object> stats = new HashMap<>();
-        stats.put("totalStudents", userMapper.selectCount(
-                new LambdaQueryWrapper<SysUser>().like(SysUser::getRoleCodes, "STUDENT")));
+        stats.put("totalStudents", students.size());
         stats.put("totalTeachers", userMapper.selectCount(
                 new LambdaQueryWrapper<SysUser>().like(SysUser::getRoleCodes, "TEACHER")));
         stats.put("totalQualifications", qualMapper.selectCount(
                 new LambdaQueryWrapper<TeacherQualification>().eq(TeacherQualification::getStatus, 1)));
-        stats.put("totalTopics", topicMapper.selectCount(
-                new LambdaQueryWrapper<ProjectTopic>().eq(ProjectTopic::getStatus, 1)));
-        stats.put("totalSelected", selectionMapper.selectCount(
-                new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStatus, 1)));
+        stats.put("totalTopics", availableTopics.size());
+        stats.put("totalSelected", selectedStudents);
         stats.put("totalAssigned", assignmentMapper.selectCount(
-                new LambdaQueryWrapper<MentorAssignment>().in(MentorAssignment::getStatus, 1, 2, 3)));
+                new LambdaQueryWrapper<MentorAssignment>()
+                        .in(MentorAssignment::getStatus, 1, 2, 3)
+                        .eq(targetGrade != null, MentorAssignment::getGrade, targetGrade)));
         return R.ok(stats);
     }
 
     @GetMapping("/recent")
-    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
+    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
     public R<PageResult<StudentSelection>> recentSelections(@RequestParam(defaultValue = "1") long current,
                                                                 @RequestParam(defaultValue = "10") long size) {
-        // 控制页大小，避免看板接口被过大的请求拖慢。
         size = Math.min(Math.max(size, 1), 50);
         LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
         wrapper.select(StudentSelection::getId, StudentSelection::getStudentId,
@@ -387,110 +411,153 @@ public class DashboardController {
     }
 
     /**
-     * 各课题选题人数（柱状图）
+     * 课题占用情况：严格按 topicId 聚合，每个课题最多对应一名已录取学生。
      */
     @GetMapping("/topic-selection")
-    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
-    public R<List<Map<String, Object>>> topicSelection() {
-        // 图表仅展示人数最多的 10 个课题，完整列表在详情接口中提供。
-        return R.ok(topicSelectionRows().stream().limit(10).collect(Collectors.toList()));
+    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<List<Map<String, Object>>> topicSelection(@RequestParam(required = false) String grade) {
+        return R.ok(topicSelectionRows(normalizeGrade(grade)).stream().limit(10).collect(Collectors.toList()));
     }
 
-    /**
-     * 全部课题选题人数，用于看板详情弹窗的搜索和排序。
-     */
     @GetMapping("/topic-selection/detail")
-    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
-    public R<List<Map<String, Object>>> topicSelectionDetail() {
-        return R.ok(topicSelectionRows());
+    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<List<Map<String, Object>>> topicSelectionDetail(@RequestParam(required = false) String grade) {
+        return R.ok(topicSelectionRows(normalizeGrade(grade)));
     }
 
-    private List<Map<String, Object>> topicSelectionRows() {
-        return selectionMapper.selectList(
-                new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStatus, 1)
-        ).stream().collect(Collectors.groupingBy(
-                StudentSelection::getTopicName, Collectors.counting()
-        )).entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed()
-                .thenComparing(Map.Entry.comparingByKey(Comparator.nullsLast(String::compareTo))))
-                .map(e -> {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("name", e.getKey());
-                    m.put("value", e.getValue().intValue());
-                    return m;
+    private List<Map<String, Object>> topicSelectionRows(String grade) {
+        List<ProjectTopic> topics = availableTopicsOfGrade(grade);
+        Set<Long> topicIds = topics.stream().map(ProjectTopic::getId).collect(Collectors.toSet());
+        Set<Long> selectedTopicIds = topicIds.isEmpty() ? Collections.emptySet() : selectionMapper.selectList(
+                new LambdaQueryWrapper<StudentSelection>()
+                        .eq(StudentSelection::getStatus, 1)
+                        .in(StudentSelection::getTopicId, topicIds))
+                .stream().map(StudentSelection::getTopicId).collect(Collectors.toSet());
+
+        return topics.stream()
+                .sorted(Comparator.comparing((ProjectTopic topic) -> selectedTopicIds.contains(topic.getId())).reversed()
+                        .thenComparing(ProjectTopic::getCreateTime, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(topic -> {
+                    boolean selected = selectedTopicIds.contains(topic.getId());
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", topic.getId());
+                    row.put("name", topicDisplayName(topic));
+                    row.put("value", selected ? 1 : 0);
+                    row.put("status", selected ? "已选" : "可选");
+                    return row;
                 }).collect(Collectors.toList());
     }
 
     /**
-     * 选题状态分布（饼图）
+     * 学生选题进度。每名学生只计入一个最终状态，不按多个志愿记录重复计数。
      */
     @GetMapping("/selection-status")
-    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
-    public R<List<Map<String, Object>>> selectionStatus() {
-        List<Map<String, Object>> result = new ArrayList<>();
-        int pending = selectionMapper.selectCount(
-                new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStatus, 0)).intValue();
-        int confirmed = selectionMapper.selectCount(
-                new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStatus, 1)).intValue();
-        int rejected = selectionMapper.selectCount(
-                new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStatus, 2)).intValue();
-        result.add(Map.of("name", "待确认", "value", pending));
-        result.add(Map.of("name", "已录取", "value", confirmed));
-        result.add(Map.of("name", "未录取", "value", rejected));
-        return R.ok(result);
+    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<List<Map<String, Object>>> selectionStatus(@RequestParam(required = false) String grade) {
+        String targetGrade = normalizeGrade(grade);
+        List<SysUser> students = studentsOfGrade(targetGrade);
+        Set<Long> studentIds = students.stream().map(SysUser::getId).collect(Collectors.toSet());
+        Set<Long> confirmedIds = selectedStudentIds(targetGrade, studentIds);
+        Set<Long> pendingIds = studentIds.isEmpty() ? Collections.emptySet() : selectionMapper.selectList(
+                new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStatus, 0)
+                        .eq(targetGrade != null, StudentSelection::getGrade, targetGrade))
+                .stream().map(StudentSelection::getStudentId)
+                .filter(studentIds::contains)
+                .filter(id -> !confirmedIds.contains(id))
+                .collect(Collectors.toSet());
+        int unselected = Math.max(0, students.size() - confirmedIds.size() - pendingIds.size());
+        return R.ok(List.of(
+                chartItem("已录取", confirmedIds.size()),
+                chartItem("待确认", pendingIds.size()),
+                chartItem("未选题/待补选", unselected)
+        ));
     }
 
     /**
-     * 课题类型分布（饼图）
+     * 可选课题类型：包含完全通过和部分通过，但必须至少有一个专业审核通过。
      */
     @GetMapping("/topic-type")
-    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
-    public R<List<Map<String, Object>>> topicType() {
-        List<ProjectTopic> list = topicMapper.selectList(
-                new LambdaQueryWrapper<ProjectTopic>().eq(ProjectTopic::getStatus, 1)
-        );
-        Map<String, Long> countMap = list.stream().collect(Collectors.groupingBy(
-                ProjectTopic::getTopicType, Collectors.counting()
-        ));
-        return R.ok(countMap.entrySet().stream().map(e -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("name", e.getKey());
-            m.put("value", e.getValue().intValue());
-            return m;
-        }).collect(Collectors.toList()));
+    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<List<Map<String, Object>>> topicType(@RequestParam(required = false) String grade) {
+        Map<String, Long> countMap = availableTopicsOfGrade(normalizeGrade(grade)).stream()
+                .collect(Collectors.groupingBy(ProjectTopic::getTopicType, Collectors.counting()));
+        return R.ok(countMap.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey(Comparator.nullsLast(String::compareTo)))
+                .map(e -> chartItem(e.getKey(), e.getValue().intValue()))
+                .collect(Collectors.toList()));
     }
 
     /**
-     * 各系选题进度（分组柱状图）
+     * 各系学生选题进度：按学生所在专业归属到系，而非按教师发布课题所属系归属。
      */
     @GetMapping("/dept-progress")
-    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN','STUDENT')")
-    public R<List<Map<String, Object>>> deptProgress() {
-        LambdaQueryWrapper<Organization> orgWrapper = new LambdaQueryWrapper<>();
-        orgWrapper.eq(Organization::getOrgType, "DEPT").eq(Organization::getStatus, 1);
-        List<Organization> depts = orgMapper.selectList(orgWrapper);
+    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<List<Map<String, Object>>> deptProgress(@RequestParam(required = false) String grade) {
+        String targetGrade = normalizeGrade(grade);
+        List<SysUser> students = studentsOfGrade(targetGrade);
+        Set<Long> allStudentIds = students.stream().map(SysUser::getId).collect(Collectors.toSet());
+        Set<Long> confirmedIds = selectedStudentIds(targetGrade, allStudentIds);
+        List<Organization> depts = orgMapper.selectList(new LambdaQueryWrapper<Organization>()
+                .eq(Organization::getOrgType, "DEPT").eq(Organization::getStatus, 1)
+                .orderByAsc(Organization::getSortOrder));
+        List<Organization> majors = orgMapper.selectList(new LambdaQueryWrapper<Organization>()
+                .eq(Organization::getOrgType, "MAJOR").eq(Organization::getStatus, 1));
+
         List<Map<String, Object>> result = new ArrayList<>();
         for (Organization dept : depts) {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("name", dept.getName());
-            LambdaQueryWrapper<ProjectTopic> topicW = new LambdaQueryWrapper<>();
-            topicW.eq(ProjectTopic::getDeptId, dept.getId()).eq(ProjectTopic::getStatus, 1);
-            List<ProjectTopic> topics = topicMapper.selectList(topicW);
-            List<Long> topicIds = topics.stream().map(ProjectTopic::getId).toList();
-            int selected = 0;
-            if (!topicIds.isEmpty()) {
-                selected = selectionMapper.selectCount(
-                        new LambdaQueryWrapper<StudentSelection>()
-                                .in(StudentSelection::getTopicId, topicIds)
-                                .eq(StudentSelection::getStatus, 1)).intValue();
-            }
-            int totalStudents = userMapper.selectCount(
-                    new LambdaQueryWrapper<SysUser>()
-                            .like(SysUser::getRoleCodes, "STUDENT")
-                            .eq(SysUser::getOrgId, dept.getId())).intValue();
-            m.put("selected", selected);
-            m.put("unselected", Math.max(0, totalStudents - selected));
-            result.add(m);
+            Set<Long> majorIds = majors.stream()
+                    .filter(major -> Objects.equals(major.getParentId(), dept.getId()))
+                    .map(Organization::getId).collect(Collectors.toSet());
+            List<SysUser> deptStudents = students.stream()
+                    .filter(student -> majorIds.contains(student.getOrgId()))
+                    .collect(Collectors.toList());
+            Set<Long> deptStudentIds = deptStudents.stream().map(SysUser::getId).collect(Collectors.toSet());
+            int selected = (int) confirmedIds.stream().filter(deptStudentIds::contains).count();
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", dept.getName());
+            row.put("selected", selected);
+            row.put("unselected", Math.max(0, deptStudents.size() - selected));
+            result.add(row);
         }
         return R.ok(result);
+    }
+
+    private String normalizeGrade(String grade) {
+        return grade == null || grade.trim().isEmpty() ? null : grade.trim();
+    }
+
+    private List<SysUser> studentsOfGrade(String grade) {
+        return userMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                .like(SysUser::getRoleCodes, "STUDENT")
+                .eq(SysUser::getStatus, 1)
+                .eq(grade != null, SysUser::getGrade, grade));
+    }
+
+    private Set<Long> selectedStudentIds(String grade, Set<Long> allowedStudentIds) {
+        if (allowedStudentIds.isEmpty()) return Collections.emptySet();
+        return selectionMapper.selectList(new LambdaQueryWrapper<StudentSelection>()
+                        .eq(StudentSelection::getStatus, 1)
+                        .eq(grade != null, StudentSelection::getGrade, grade))
+                .stream().map(StudentSelection::getStudentId)
+                .filter(allowedStudentIds::contains)
+                .collect(Collectors.toSet());
+    }
+
+    private List<ProjectTopic> availableTopicsOfGrade(String grade) {
+        List<ProjectTopic> candidates = topicMapper.selectList(new LambdaQueryWrapper<ProjectTopic>()
+                .in(ProjectTopic::getStatus, 1, 4)
+                .eq(grade != null, ProjectTopic::getTargetGrade, grade));
+        if (candidates.isEmpty()) return candidates;
+        Set<Long> approvedTopicIds = topicMajorReviewMapper.selectList(new LambdaQueryWrapper<ProjectTopicMajorReview>()
+                        .eq(ProjectTopicMajorReview::getStatus, 1)
+                        .in(ProjectTopicMajorReview::getTopicId,
+                                candidates.stream().map(ProjectTopic::getId).collect(Collectors.toSet())))
+                .stream().map(ProjectTopicMajorReview::getTopicId).collect(Collectors.toSet());
+        return candidates.stream().filter(topic -> approvedTopicIds.contains(topic.getId())).collect(Collectors.toList());
+    }
+
+    private String topicDisplayName(ProjectTopic topic) {
+        return (topic.getTopicCode() == null || topic.getTopicCode().isBlank() ? "" : "[" + topic.getTopicCode() + "] ")
+                + Objects.toString(topic.getTopicName(), "未命名课题");
     }
 }
