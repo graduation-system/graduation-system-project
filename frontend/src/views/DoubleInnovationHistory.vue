@@ -73,8 +73,9 @@ const attachmentList = computed(() => {
 
 function formatTime(time) {
   if (!time) return ''
-  const date = new Date(time)
-  return date.toLocaleString('zh-CN', { hour12: false })
+  const d = new Date(time)
+  const pad = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
 function showDetail(row) {

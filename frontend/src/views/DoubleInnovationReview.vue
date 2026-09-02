@@ -25,7 +25,7 @@
           <el-tag :type="statusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="reviewTime" label="审核时间" width="170" />
+      <el-table-column prop="reviewTime" label="审核时间" width="170"><template #default="{ row }">{{ formatTime(row.reviewTime) }}</template></el-table-column>
       <el-table-column label="附件" width="96">
         <template #default="{ row }">
           <div v-if="row.attachmentPath" class="attachment-actions">
@@ -76,6 +76,13 @@ const reviewVisible = ref(false)
 const previewVisible = ref(false)
 const previewFilePath = ref('')
 const reviewForm = ref({ id: null, status: 1, reason: '' })
+function formatTime(time) {
+  if (!time) return ''
+  const d = new Date(time)
+  const pad = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 function statusType(s) { return { 0: 'warning', 1: 'success', 2: 'danger' }[s] || 'info' }
 function statusText(s) { return { 0: '待审核', 1: '已通过', 2: '未通过' }[s] || '未知' }
 async function loadData() { loading.value = true; try { const page = await getDoubleInnovationPage(query); tableData.value = page.records || []; total.value = page.total || 0 } finally { loading.value = false } }

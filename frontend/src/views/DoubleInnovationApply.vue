@@ -123,6 +123,10 @@ function formatTime(time) {
   return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
+function formatMessageTime(message) {
+  return String(message || '').replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}(?::\d{2})?)/g, '$1 $2')
+}
+
 function goHistory() {
   window.location.href = '/selection/double-history'
 }
@@ -158,7 +162,7 @@ async function checkTimeNode() {
   try {
     const res = await checkAction('double_apply')
     doubleAllowed.value = !!res.allowed
-    doubleTip.value = res.allowed ? '' : (res.tip || '双创立项申请当前不可申请')
+    doubleTip.value = res.allowed ? '' : formatMessageTime(res.tip || '双创立项申请当前不可申请')
   } catch (e) {
     doubleAllowed.value = false
     doubleTip.value = '申请开放状态检查失败，请刷新页面重试或联系管理员'

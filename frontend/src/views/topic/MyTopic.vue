@@ -77,8 +77,8 @@
         </template>
       </el-table-column>
       <el-table-column prop="selectedCount" label="已选人数" width="90" />
-      <el-table-column prop="createTime" label="提交时间" width="170" sortable="custom" />
-      <el-table-column prop="reviewTime" label="审核时间" width="170" sortable="custom" />
+      <el-table-column prop="createTime" label="提交时间" width="170" sortable="custom"><template #default="{ row }">{{ formatTime(row.createTime) }}</template></el-table-column>
+      <el-table-column prop="reviewTime" label="审核时间" width="170" sortable="custom"><template #default="{ row }">{{ formatTime(row.reviewTime) }}</template></el-table-column>
       <el-table-column label="操作" width="180" fixed="right">
         <template #default="{ row }">
           <el-button type="primary" link @click="handleDetail(row)">查看</el-button>
@@ -355,6 +355,13 @@ async function handleWithdraw(row) {
     ElMessage.success('已撤销申报')
     await loadData()
   } catch (e) { /* cancelled or failed */ }
+}
+
+function formatTime(time) {
+  if (!time) return ''
+  const d = new Date(time)
+  const pad = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
 onMounted(() => {

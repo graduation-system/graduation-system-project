@@ -43,7 +43,7 @@
       </el-table-column>
       <el-table-column prop="targetId" label="目标 ID" width="100" />
       <el-table-column prop="ipAddress" label="IP 地址" width="140" />
-      <el-table-column prop="createTime" label="操作时间" width="180" />
+      <el-table-column prop="createTime" label="操作时间" width="180"><template #default="{ row }">{{ formatTime(row.createTime) }}</template></el-table-column>
     </el-table>
 
     <div class="pagination-wrap">
@@ -85,6 +85,13 @@ const tableData = ref([])
 const defaultSearch = () => ({ userName: '', operationType: '', targetType: '', targetId: '', keyword: '', timeRange: [], sortBy: 'createTime', sortOrder: 'desc' })
 const searchForm = reactive(defaultSearch())
 const pagination = reactive({ current: 1, size: 10, total: 0 })
+
+function formatTime(time) {
+  if (!time) return ''
+  const d = new Date(time)
+  const pad = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
 
 function formatTargetType(targetType) {
   return TARGET_TYPE_MAP[targetType] || targetType || '-'

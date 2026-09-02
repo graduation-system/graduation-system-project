@@ -12,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Slf4j
 public class TimeNodeController {
+
+    private static final DateTimeFormatter DISPLAY_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final TimeNodeService timeNodeService;
     private final SysUserService sysUserService;
@@ -260,9 +263,9 @@ public class TimeNodeController {
                 } else if (!Integer.valueOf(1).equals(node.getStatus())) {
                     result.put("tip", "双创立项申请当前未开启，请关注后续通知");
                 } else if (node.getStartTime() != null && LocalDateTime.now().isBefore(node.getStartTime())) {
-                    result.put("tip", "双创立项申请尚未开始，开放时间：" + node.getStartTime());
+                    result.put("tip", "双创立项申请尚未开始，开放时间：" + formatDisplayTime(node.getStartTime()));
                 } else if (node.getEndTime() != null && LocalDateTime.now().isAfter(node.getEndTime())) {
-                    result.put("tip", "双创立项申请已结束，截止时间：" + node.getEndTime());
+                    result.put("tip", "双创立项申请已结束，截止时间：" + formatDisplayTime(node.getEndTime()));
                 } else {
                     result.put("tip", "当前不在双创立项申请时间范围内");
                 }
@@ -273,6 +276,10 @@ public class TimeNodeController {
                 result.put("allowed", false);
         }
         return R.ok(result);
+    }
+
+    private String formatDisplayTime(LocalDateTime time) {
+        return time == null ? "未设置" : time.format(DISPLAY_TIME_FORMAT);
     }
 
     private boolean isNodeOpen(TimeNode node) {
