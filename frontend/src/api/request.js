@@ -19,7 +19,7 @@ request.interceptors.response.use(
   response => {
     // 导出接口返回 blob，直接返回
     if (response.config.responseType === 'blob') {
-      return response.data
+      return response.config.rawResponse ? response : response.data
     }
     const res = response.data
     if (res.code === 200) {

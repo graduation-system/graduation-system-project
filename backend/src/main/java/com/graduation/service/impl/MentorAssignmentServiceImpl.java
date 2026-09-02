@@ -6,6 +6,7 @@ import com.graduation.config.CacheHelper;
 import com.graduation.entity.MentorAssignment;
 import com.graduation.entity.OperationLog;
 import com.graduation.entity.ProjectTopic;
+import com.graduation.entity.ProjectTopicMajorReview;
 import com.graduation.entity.Organization;
 import com.graduation.entity.StudentSelection;
 import com.graduation.entity.SysUser;
@@ -14,6 +15,7 @@ import com.graduation.mapper.MentorAssignmentMapper;
 import com.graduation.mapper.OrganizationMapper;
 import com.graduation.mapper.OperationLogMapper;
 import com.graduation.mapper.ProjectTopicMapper;
+import com.graduation.mapper.ProjectTopicMajorReviewMapper;
 import com.graduation.mapper.StudentSelectionMapper;
 import com.graduation.mapper.SysUserMapper;
 import com.graduation.service.MentorAssignmentService;
@@ -49,6 +51,7 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
     private final SysUserMapper sysUserMapper;
     private final OrganizationMapper organizationMapper;
     private final ProjectTopicMapper projectTopicMapper;
+    private final ProjectTopicMajorReviewMapper topicMajorReviewMapper;
     private final StudentSelectionMapper studentSelectionMapper;
     private final TimeNodeService timeNodeService;
     private final CacheHelper cacheHelper;
@@ -82,8 +85,17 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         if (topic == null) {
             throw new RuntimeException("课题不存在");
         }
-        if (topic.getStatus() != 1) {
-            throw new RuntimeException("课题未审核通过，无法分配");
+        // 课题允许处于“通过”或“部分通过”；但学生所属专业的审核明细必须已通过。
+        boolean topicApproved = Objects.equals(topic.getStatus(), 1) || Objects.equals(topic.getStatus(), 4);
+        boolean majorApproved = topicMajorReviewMapper.selectCount(new LambdaQueryWrapper<ProjectTopicMajorReview>()
+                .eq(ProjectTopicMajorReview::getTopicId, topicId)
+                .eq(ProjectTopicMajorReview::getMajorId, student.getOrgId())
+                .eq(ProjectTopicMajorReview::getStatus, 1)) > 0;
+        if (!topicApproved || !majorApproved) {
+            throw new RuntimeException("该学生所属专业的课题尚未审核通过，无法分配");
+        }
+        if (!Objects.equals(topic.getTargetGrade(), student.getGrade())) {
+            throw new RuntimeException("课题面向年级与学生年级不一致，无法分配");
         }
         if (!Objects.equals(topic.getTeacherId(), teacherId)) {
             throw new RuntimeException("指定教师不是该课题的负责人");
