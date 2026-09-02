@@ -120,7 +120,9 @@ public class SelectionController {
             if ("submitted".equals(reason)) {
                 result.put("tip", "您已完成志愿提交，当前不可再次选择");
             } else if ("closed".equals(reason)) {
-                result.put("tip", getPhaseLabel(phase) + " 时间窗口已关闭，暂无法选题");
+                result.put("tip", "当前选题阶段已结束，暂无法选题");
+            } else if ("not_started".equals(reason)) {
+                result.put("tip", "当前选题阶段尚未开始，请关注开放时间");
             } else if ("access".equals(reason)) {
                 result.put("tip", "您不符合该阶段的选题条件");
             } else {
@@ -139,7 +141,9 @@ public class SelectionController {
             case "PHASE1": return "第一阶段（双创/有本科导师学生优先选题）";
             case "PHASE2": return "第二阶段（普通学生自主选题）";
             case "PHASE3": return "第三阶段（补选）";
-            default: return "第四阶段（手动分配）";
+            case "PHASE4": return "第四阶段（手动分配）";
+            case "NO_PHASE": return "当前不在选题阶段";
+            default: return "当前阶段未知";
         }
     }
 

@@ -179,20 +179,24 @@ public class DashboardController {
         MentorAssignment latestAssignment = assignments.isEmpty() ? null : assignments.get(0);
         boolean assigned = latestAssignment != null && latestAssignment.getStatus() != null && latestAssignment.getStatus() >= 1;
 
-        String advisorName = "暂未确定";
+        // 本科导师与毕业设计选题指导教师分开显示，避免未完成选题时混淆两种身份。
+        String undergraduateAdvisorName = "暂未确定";
+        if (student.getAdvisorId() != null) {
+            SysUser advisor = userMapper.selectById(student.getAdvisorId());
+            if (advisor != null) undergraduateAdvisorName = advisor.getRealName();
+        }
+
+        String topicTeacherName = "暂未确定";
         String topicName = "暂未确定";
         if (assigned) {
-            advisorName = Optional.ofNullable(latestAssignment.getTeacherName()).orElse(advisorName);
+            topicTeacherName = Optional.ofNullable(latestAssignment.getTeacherName()).orElse(topicTeacherName);
             topicName = Optional.ofNullable(latestAssignment.getTopicName()).orElse(topicName);
         } else if (hasConfirmedSelection) {
             StudentSelection confirmed = selections.stream().filter(item -> Objects.equals(item.getStatus(), 1)).findFirst().orElse(null);
             if (confirmed != null) {
-                advisorName = Optional.ofNullable(confirmed.getTeacherName()).orElse(advisorName);
+                topicTeacherName = Optional.ofNullable(confirmed.getTeacherName()).orElse(topicTeacherName);
                 topicName = Optional.ofNullable(confirmed.getTopicName()).orElse(topicName);
             }
-        } else if (student.getAdvisorId() != null) {
-            SysUser advisor = userMapper.selectById(student.getAdvisorId());
-            if (advisor != null) advisorName = advisor.getRealName();
         }
 
         List<TimeNode> timeNodes = timeNodeMapper.selectList(new LambdaQueryWrapper<TimeNode>()
@@ -207,10 +211,13 @@ public class DashboardController {
         overview.put("phase", phaseLabel(phase));
         overview.put("canSelect", canSelect);
         overview.put("selectionStatus", selectionStatusLabel(selections));
-        overview.put("advisorName", advisorName);
+        overview.put("advisorName", topicTeacherName);
+        overview.put("topicTeacherName", topicTeacherName);
+        overview.put("undergraduateAdvisorName", undergraduateAdvisorName);
         overview.put("topicName", topicName);
         overview.put("doubleStatus", doubleStatusLabel(doubleApplication));
         overview.put("progress", calculateProgress(doubleApplication, selections, assigned));
+        overview.put("progressItems", buildProgressItems(doubleApplication, selections, assigned));
 
         List<Map<String, Object>> selectionStatus = new ArrayList<>();
         selectionStatus.add(chartItem("待确认", selections.stream().filter(item -> Objects.equals(item.getStatus(), 0)).count()));
@@ -260,9 +267,35 @@ public class DashboardController {
         return completed * 25;
     }
 
+    /**
+     * 学生工作台-毕业设计进度明细。
+     * 进度百分比与明细共用同一套判断条件，避免页面展示与百分比不一致。
+     */
+    private List<Map<String, Object>> buildProgressItems(DoubleInnovationApplication doubleApplication,
+            List<StudentSelection> selections, boolean assigned) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        items.add(progressItem("doubleApplication", "提交双创立项申请", doubleApplication != null));
+        items.add(progressItem("submitSelection", "提交毕业设计志愿", !selections.isEmpty()));
+        items.add(progressItem("confirmSelection", "志愿录取确认", selections.stream()
+                .anyMatch(item -> Objects.equals(item.getStatus(), 1))));
+        items.add(progressItem("mentorAssignment", "完成导师分配", assigned));
+        return items;
+    }
+
+    private Map<String, Object> progressItem(String code, String name, boolean completed) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("code", code);
+        item.put("name", name);
+        item.put("completed", completed);
+        item.put("status", completed ? "已完成" : "待完成");
+        return item;
+    }
+
     private String selectionStatusLabel(List<StudentSelection> selections) {
         if (selections.stream().anyMatch(item -> Objects.equals(item.getStatus(), 1))) return "已录取";
         if (selections.stream().anyMatch(item -> Objects.equals(item.getStatus(), 0))) return "待确认";
+        // 原已录取志愿在管理员手动调整后会标记为3；没有新的已录取记录时，应显示已调整。
+        if (selections.stream().anyMatch(item -> Objects.equals(item.getStatus(), 3))) return "已调整";
         if (selections.stream().anyMatch(item -> Objects.equals(item.getStatus(), 2))) return "待补选";
         return "未提交";
     }
@@ -282,7 +315,9 @@ public class DashboardController {
             case "PHASE1" -> "第一阶段优先选题";
             case "PHASE2" -> "第二阶段自主选题";
             case "PHASE3" -> "第三阶段补选";
-            default -> "第四阶段手动分配";
+            case "PHASE4" -> "第四阶段手动分配";
+            case "NO_PHASE" -> "当前不在选题阶段";
+            default -> "当前阶段未知";
         };
     }
 
@@ -291,7 +326,9 @@ public class DashboardController {
         List<Map<String, Object>> reminders = new ArrayList<>();
         if (canSelect) reminders.add(reminder("warning", "当前选题阶段已开放，请尽快完成志愿填报", "去选题", "/selection/available"));
         else if ("submitted".equals(selectionReason) && !assigned) reminders.add(reminder("info", "你已提交志愿，请留意导师确认结果", "查看结果", "/selection/my"));
-        else if ("closed".equals(selectionReason) && !assigned) reminders.add(reminder("warning", "当前选题窗口未开放或已关闭，请关注后续阶段安排", "查看进度", "/selection/my"));
+        else if ("closed".equals(selectionReason) && !assigned) reminders.add(reminder("warning", "当前选题阶段已结束，请关注后续阶段安排", "查看进度", "/selection/my"));
+        else if ("not_started".equals(selectionReason) && !assigned) reminders.add(reminder("info", "当前选题阶段尚未开始，请关注开放时间", "查看进度", "/selection/my"));
+        else if ("access".equals(selectionReason) && !assigned) reminders.add(reminder("info", "当前阶段暂不满足选题条件，请关注后续选题安排", "查看进度", "/selection/my"));
         if (doubleApplication != null && Objects.equals(doubleApplication.getStatus(), 2)) reminders.add(reminder("error", "双创立项申请未通过，可查看原因后重新申请", "查看申请", "/selection/apply-double"));
         else if (doubleApplication != null && Objects.equals(doubleApplication.getStatus(), 0)) reminders.add(reminder("info", "双创立项申请正在审核中", "查看申请", "/selection/apply-double"));
         

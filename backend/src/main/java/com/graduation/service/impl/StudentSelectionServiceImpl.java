@@ -430,8 +430,8 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             }
         }
 
-        log.info("getCurrentPhase: studentId={}, grade={}, no phase open yet", studentId, grade);
-        return "PHASE4";
+        log.info("getCurrentPhase: studentId={}, grade={}, no phase open", studentId, grade);
+        return "NO_PHASE";
     }
 
     /**
@@ -447,7 +447,7 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     }
 
     private boolean canSelectWithPhase(Long studentId, String phase) {
-        if ("PHASE4".equals(phase)) {
+        if ("NO_PHASE".equals(phase) || "PHASE4".equals(phase)) {
             return false;
         }
 
@@ -514,8 +514,10 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     public String getCanSelectReason(Long studentId) {
         String phase = getCurrentPhase(studentId);
 
-        if ("PHASE4".equals(phase)) {
-            return "closed";
+        if ("NO_PHASE".equals(phase) || "PHASE4".equals(phase)) {
+            // 没有开放阶段时，区分“尚未开始”和“已经结束”，避免前端统一提示造成误解。
+            SysUser student = sysUserMapper.selectById(studentId);
+            return student == null ? "closed" : getSelectionWindowReason(student.getGrade());
         }
 
         boolean canSelect = canSelectWithPhase(studentId, phase);
@@ -576,6 +578,33 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             return "closed";
         }
         return null;
+    }
+
+    private String getSelectionWindowReason(String grade) {
+        LocalDateTime now = LocalDateTime.now();
+        boolean hasConfiguredNode = false;
+        boolean hasStartedNode = false;
+        boolean hasFutureNode = false;
+
+        for (int phaseNum = 1; phaseNum <= 4; phaseNum++) {
+            TimeNode node = timeNodeService.getByCodeAndGrade(buildNodeCode("SELECTION_P" + phaseNum, grade), grade);
+            if (node == null) continue;
+            hasConfiguredNode = true;
+            if (node.getStatus() != null && node.getStatus() == 1) {
+                if (node.getStartTime() == null || !now.isBefore(node.getStartTime())) {
+                    hasStartedNode = true;
+                } else {
+                    hasFutureNode = true;
+                }
+            }
+        }
+
+        // 有已开始但当前不开放的节点，说明选题阶段已经结束或被关闭。
+        if (hasStartedNode) return "closed";
+        // 存在未来开放节点，说明选题尚未开始。
+        if (hasFutureNode) return "not_started";
+        // 没有配置节点时沿用关闭提示，避免误报“尚未开始”。
+        return hasConfiguredNode ? "closed" : "closed";
     }
 
     private String buildNodeCode(String baseCode, String grade) {

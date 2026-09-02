@@ -225,7 +225,9 @@ async function checkSelectionAllowed() {
     } else if (res.reason === 'access') {
       selectionTip.value = '您不符合该阶段的选题条件'
     } else if (res.reason === 'closed') {
-      selectionTip.value = '当前所有选课阶段均已关闭，暂无法选题'
+      selectionTip.value = '当前选题阶段已结束，暂无法选题'
+    } else if (res.reason === 'not_started') {
+      selectionTip.value = '当前选题阶段尚未开始，请关注开放时间'
     } else {
       selectionTip.value = ''
     }
@@ -240,7 +242,9 @@ function getPhaseLabel(phase) {
     case 'PHASE1': return '第一阶段（双创/有本科导师学生优先选题）'
     case 'PHASE2': return '第二阶段（普通学生自主选题）'
     case 'PHASE3': return '第三阶段（补选）'
-    default: return '第四阶段（手动分配）'
+    case 'PHASE4': return '第四阶段（手动分配）'
+    case 'NO_PHASE': return '当前不在选题阶段'
+    default: return '当前阶段未知'
   }
 }
 
