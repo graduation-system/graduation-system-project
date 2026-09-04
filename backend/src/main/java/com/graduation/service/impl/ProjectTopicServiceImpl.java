@@ -110,7 +110,8 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
     public void reviewTopic(Long id, Long majorId, Integer status, String reason, String rejectAttachmentPath, Long reviewerId) {
         if (majorId == null) throw new RuntimeException("请选择要审核的专业");
         if (status == null || (status != 1 && status != 2)) throw new RuntimeException("审核状态不正确");
-        ProjectTopic topic=getById(id); if(topic==null) throw new RuntimeException("课题不存在"); if(topic.getStatus()!=null && topic.getStatus()==3) throw new RuntimeException("该课题已撤销，不能再审核");
+        // 与志愿提交/确认/手动分配共用课题行锁，避免审核状态与选题写入交叉覆盖。
+        ProjectTopic topic=baseMapper.selectByIdForUpdate(id); if(topic==null) throw new RuntimeException("课题不存在"); if(topic.getStatus()!=null && topic.getStatus()==3) throw new RuntimeException("该课题已撤销，不能再审核");
         List<ProjectTopicMajorReview> rs=topicMajorReviewMapper.selectByTopicId(id); ProjectTopicMajorReview target=rs.stream().filter(r->majorId==null||majorId.equals(r.getMajorId())).findFirst().orElse(null);
         if(target==null) throw new RuntimeException("该课题不面向此专业"); SysUser reviewer=sysUserMapper.selectById(reviewerId); boolean college=reviewer!=null&&reviewer.getRoleCodes()!=null&&reviewer.getRoleCodes().contains("COLLEGE_ADMIN");
         if(!college&&(reviewer==null||reviewer.getOrgId()==null||!reviewer.getOrgId().equals(target.getDepartmentId()))) throw new RuntimeException("无权审核该专业的课题"); if(target.getStatus()!=0) throw new RuntimeException("该专业已审核，无法重复操作");
@@ -233,7 +234,8 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void withdrawTopic(Long id, Long teacherId) {
-        ProjectTopic topic = getById(id);
+        // 与学生提交/确认/手动分配共用课题行锁，撤销后不会再插入该课题的待确认志愿。
+        ProjectTopic topic = baseMapper.selectByIdForUpdate(id);
         if (topic == null) {
             throw new RuntimeException("课题不存在");
         }

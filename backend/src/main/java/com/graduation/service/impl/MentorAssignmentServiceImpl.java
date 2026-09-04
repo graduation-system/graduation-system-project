@@ -63,7 +63,9 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         if (adjustReason == null || adjustReason.isBlank()) {
             throw new RuntimeException("请填写调整原因");
         }
-        SysUser student = sysUserMapper.selectById(studentId);
+        // 统一锁顺序：学生主表 -> 该学生志愿 -> 导师分配 -> 教师主表 -> 课题。
+        // 学生主表锁同时覆盖“该学生还没有志愿/分配记录”的情况。
+        SysUser student = sysUserMapper.selectByIdForUpdate(studentId);
         if (student == null) {
             throw new RuntimeException("学生用户不存在");
         }
@@ -78,6 +80,12 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         String nodeCode = buildNodeCode("SELECTION_P4", grade);
         if (!timeNodeService.isNodeOpen(nodeCode, grade)) {
             throw new RuntimeException("手动分配阶段尚未开放，无法执行分配");
+        }
+
+        // 与教师确认使用同一把教师行锁，保证导师指导人数上限的“统计 + 写入”是原子的。
+        SysUser lockedTeacher = sysUserMapper.selectByIdForUpdate(teacherId);
+        if (lockedTeacher == null) {
+            throw new RuntimeException("教师用户不存在");
         }
 
         // 锁定课题行，保证管理员手动分配也遵守“一课题一学生”。

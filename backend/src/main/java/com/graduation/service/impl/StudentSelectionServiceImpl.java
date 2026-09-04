@@ -28,8 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -51,7 +53,9 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void submitSelection(Long studentId, SelectionDTO dto) {
-        SysUser student = sysUserMapper.selectById(studentId);
+        // 锁定学生主表行作为学生维度互斥锁。首次提交时 student_selection 尚无记录，
+        // 仅锁志愿表无法阻止两个并发请求同时判定“未提交”。
+        SysUser student = sysUserMapper.selectByIdForUpdate(studentId);
         if (student == null) {
             throw new RuntimeException("学生用户不存在");
         }
@@ -85,7 +89,8 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         }
 
         // 检查学生是否已经在当前阶段提交过志愿
-        List<StudentSelection> existingSelections = studentSelectionMapper.selectByStudentId(studentId);
+        // 统一锁顺序：学生主表 -> 该学生志愿 -> 导师分配 -> 教师主表 -> 课题。
+        List<StudentSelection> existingSelections = studentSelectionMapper.selectByStudentIdForUpdate(studentId);
         List<StudentSelection> currentPhaseSelections = existingSelections.stream()
                 .filter(s -> currentPhase.equals(s.getSelectionPhase()))
                 .collect(java.util.stream.Collectors.toList());
@@ -104,18 +109,37 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             throw new RuntimeException("您已在当前阶段被录取，无需重复提交");
         }
 
+        // 不能只依赖前端 /my-phase 的按钮状态；提交接口必须在学生锁内重新执行阶段准入。
+        validateSubmissionEligibility(student, currentPhase, existingSelections);
+
         List<VolunteerDTO> sortedVolunteers = new ArrayList<>(volunteers);
         Collections.sort(sortedVolunteers, (a, b) -> a.getOrder() - b.getOrder());
 
+        // 按 topicId 固定顺序锁定本次涉及的课题。这样可与教师确认、管理员分配、撤销课题
+        // 串行化，并避免两个学生以不同志愿顺序锁同一批课题造成死锁。
+        Map<Long, ProjectTopic> lockedTopics = new HashMap<>();
+        volunteers.stream()
+                .map(VolunteerDTO::getTopicId)
+                .sorted()
+                .forEach(topicId -> {
+                    ProjectTopic topic = projectTopicMapper.selectByIdForUpdate(topicId);
+                    if (topic == null) {
+                        throw new RuntimeException("课题不存在: id=" + topicId);
+                    }
+                    if (Integer.valueOf(3).equals(topic.getStatus())) {
+                        throw new RuntimeException("课题已撤销，无法选择: " + topic.getTopicName());
+                    }
+                    // 页面加载与真正提交之间，课题可能已被其他学生确认录取。
+                    if (studentSelectionMapper.countSelectedStudentsByTopicId(topicId) > 0) {
+                        throw new RuntimeException("课题已被其他学生录取，无法选择: " + topic.getTopicName());
+                    }
+                    lockedTopics.put(topicId, topic);
+                });
+
+        Organization studentMajor = organizationMapper.selectById(student.getOrgId());
         List<StudentSelection> selections = new ArrayList<>();
         for (VolunteerDTO vol : sortedVolunteers) {
-            ProjectTopic topic = projectTopicMapper.selectById(vol.getTopicId());
-            if (topic == null) {
-                throw new RuntimeException("课题不存在: id=" + vol.getTopicId());
-            }
-            if (Integer.valueOf(3).equals(topic.getStatus())) {
-                throw new RuntimeException("课题已撤销，无法选择: " + topic.getTopicName());
-            }
+            ProjectTopic topic = lockedTopics.get(vol.getTopicId());
             if (!isTopicVisibleToStudent(topic, student)) {
                 throw new RuntimeException("您不符合该课题的面向专业或年级要求: " + topic.getTopicName());
             }
@@ -126,7 +150,6 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             selection.setStudentNo(student.getUsername());
             selection.setGrade(student.getGrade());
             selection.setMajorId(student.getOrgId());
-            Organization studentMajor = organizationMapper.selectById(student.getOrgId());
             selection.setMajorName(studentMajor != null ? studentMajor.getName() : "");
             selection.setTopicId(vol.getTopicId());
             selection.setTopicName(topic.getTopicName());
@@ -160,6 +183,46 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
 
         log.info("学生提交志愿选择, studentId={}, phase={}, count={}", studentId, currentPhase, selections.size());
         saveOperationLog(studentId, student.getRealName(), "志愿选择", "提交" + selections.size() + "个志愿选择(阶段:" + currentPhase + ")", "STUDENT_SELECTION", studentId);
+    }
+
+    /**
+     * 提交接口内的最终阶段准入校验。该方法在学生行锁与学生志愿行锁持有期间执行，
+     * 不能只依赖前端的 canSelect() 结果，否则可通过直接请求绕过阶段规则。
+     */
+    private void validateSubmissionEligibility(SysUser student, String currentPhase,
+                                               List<StudentSelection> existingSelections) {
+        boolean hasConfirmed = existingSelections.stream()
+                .anyMatch(s -> Objects.equals(s.getStatus(), 1));
+        if (hasConfirmed) {
+            throw new RuntimeException("您已被录取，无需重复提交");
+        }
+
+        boolean hasPending = existingSelections.stream()
+                .anyMatch(s -> Objects.equals(s.getStatus(), 0));
+        if (hasPending) {
+            throw new RuntimeException("您仍有待确认志愿，请等待教师审核");
+        }
+
+        switch (currentPhase) {
+            case "PHASE1":
+                boolean isDoubleInnovation = student.getIsDoubleInnovation() != null
+                        && student.getIsDoubleInnovation() == 1;
+                if (!isDoubleInnovation && student.getAdvisorId() == null) {
+                    throw new RuntimeException("第一阶段仅面向双创立项学生或已有本科导师学生");
+                }
+                return;
+            case "PHASE2":
+                return;
+            case "PHASE3":
+                boolean allRejected = existingSelections.isEmpty() || existingSelections.stream()
+                        .allMatch(s -> Objects.equals(s.getStatus(), 2));
+                if (!allRejected) {
+                    throw new RuntimeException("第三阶段仅允许志愿全部被拒绝或从未提交过志愿的学生选题");
+                }
+                return;
+            default:
+                throw new RuntimeException("当前阶段不允许提交志愿");
+        }
     }
 
     private boolean isTopicVisibleToStudent(ProjectTopic topic, SysUser student) {
@@ -246,6 +309,11 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         }
 
         Long studentId = requested.getStudentId();
+        // 所有提交、确认、拒绝和手动分配先锁该学生，避免同一学生的状态交叉覆盖。
+        SysUser lockedStudent = sysUserMapper.selectByIdForUpdate(studentId);
+        if (lockedStudent == null) {
+            throw new RuntimeException("学生用户不存在");
+        }
         List<StudentSelection> lockedSelections =
                 studentSelectionMapper.selectByStudentIdForUpdate(studentId);
         StudentSelection selection = lockedSelections.stream()
@@ -275,6 +343,11 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             throw new RuntimeException("该学生已有导师分配，无法重复确认");
         }
 
+        // 所有会占用导师名额的入口都锁定教师行后再统计，保证“最多 8 人”判断是原子的。
+        SysUser lockedTeacher = sysUserMapper.selectByIdForUpdate(teacherId);
+        if (lockedTeacher == null) {
+            throw new RuntimeException("教师用户不存在");
+        }
         // 锁定课题行：同一课题的两个教师确认请求会串行执行，保证课题最终只录取一名学生。
         ProjectTopic topic = projectTopicMapper.selectByIdForUpdate(selection.getTopicId());
         if (topic == null || !Objects.equals(topic.getTeacherId(), teacherId)) {
@@ -339,6 +412,10 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         }
 
         Long studentId = requested.getStudentId();
+        SysUser lockedStudent = sysUserMapper.selectByIdForUpdate(studentId);
+        if (lockedStudent == null) {
+            throw new RuntimeException("学生用户不存在");
+        }
         List<StudentSelection> lockedSelections =
                 studentSelectionMapper.selectByStudentIdForUpdate(studentId);
         StudentSelection selection = lockedSelections.stream()
