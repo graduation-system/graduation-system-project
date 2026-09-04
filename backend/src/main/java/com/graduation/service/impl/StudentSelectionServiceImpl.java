@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -60,7 +61,7 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             throw new RuntimeException("学生用户不存在");
         }
 
-        String currentPhase = getCurrentPhase(studentId);
+        String currentPhase = getCurrentPhase(student);
         dto.setSelectionPhase(currentPhase);
 
         if ("PHASE4".equals(currentPhase)) {
@@ -86,6 +87,13 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
                 .distinct().count();
         if (distinctTopicCount != volunteers.size()) {
             throw new RuntimeException("志愿课题不能重复，且课题不能为空");
+        }
+        Set<Integer> volunteerOrders = volunteers.stream()
+                .map(VolunteerDTO::getOrder)
+                .collect(Collectors.toSet());
+        if (volunteerOrders.size() != volunteers.size()
+                || volunteerOrders.stream().anyMatch(order -> order == null || order < 1 || order > 4)) {
+            throw new RuntimeException("志愿顺序必须为1到4且不能重复");
         }
 
         // 检查学生是否已经在当前阶段提交过志愿
@@ -115,32 +123,48 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         List<VolunteerDTO> sortedVolunteers = new ArrayList<>(volunteers);
         Collections.sort(sortedVolunteers, (a, b) -> a.getOrder() - b.getOrder());
 
-        // 按 topicId 固定顺序锁定本次涉及的课题。这样可与教师确认、管理员分配、撤销课题
-        // 串行化，并避免两个学生以不同志愿顺序锁同一批课题造成死锁。
-        Map<Long, ProjectTopic> lockedTopics = new HashMap<>();
-        volunteers.stream()
+        // 按 topicId 固定顺序批量锁定本次涉及的课题。批量锁仍然保持与教师确认、
+        // 管理员分配一致的课题行锁语义，同时避免每个志愿单独发起一次锁查询。
+        List<Long> topicIds = volunteers.stream()
                 .map(VolunteerDTO::getTopicId)
                 .sorted()
-                .forEach(topicId -> {
-                    ProjectTopic topic = projectTopicMapper.selectByIdForUpdate(topicId);
-                    if (topic == null) {
-                        throw new RuntimeException("课题不存在: id=" + topicId);
-                    }
-                    if (Integer.valueOf(3).equals(topic.getStatus())) {
-                        throw new RuntimeException("课题已撤销，无法选择: " + topic.getTopicName());
-                    }
-                    // 页面加载与真正提交之间，课题可能已被其他学生确认录取。
-                    if (studentSelectionMapper.countSelectedStudentsByTopicId(topicId) > 0) {
-                        throw new RuntimeException("课题已被其他学生录取，无法选择: " + topic.getTopicName());
-                    }
-                    lockedTopics.put(topicId, topic);
-                });
+                .collect(Collectors.toList());
+        List<ProjectTopic> topicRows = projectTopicMapper.selectByIdsForUpdate(topicIds);
+        Map<Long, ProjectTopic> lockedTopics = topicRows.stream()
+                .collect(Collectors.toMap(ProjectTopic::getId, topic -> topic));
+        if (lockedTopics.size() != topicIds.size()) {
+            Long missingTopicId = topicIds.stream()
+                    .filter(topicId -> !lockedTopics.containsKey(topicId))
+                    .findFirst()
+                    .orElse(null);
+            throw new RuntimeException("课题不存在: id=" + missingTopicId);
+        }
+        for (Long topicId : topicIds) {
+            ProjectTopic topic = lockedTopics.get(topicId);
+            if (Integer.valueOf(3).equals(topic.getStatus())) {
+                throw new RuntimeException("课题已撤销，无法选择: " + topic.getTopicName());
+            }
+        }
+        Set<Long> selectedTopicIds = new HashSet<>(
+                studentSelectionMapper.selectSelectedTopicIds(topicIds));
+        if (!selectedTopicIds.isEmpty()) {
+            Long selectedTopicId = topicIds.stream()
+                    .filter(selectedTopicIds::contains)
+                    .findFirst()
+                    .orElse(null);
+            ProjectTopic selectedTopic = lockedTopics.get(selectedTopicId);
+            throw new RuntimeException("课题已被其他学生录取，无法选择: " + selectedTopic.getTopicName());
+        }
+        List<ProjectTopicMajorReview> reviewRows = topicMajorReviewMapper.selectByTopicIds(topicIds);
+        Map<Long, List<ProjectTopicMajorReview>> reviewsByTopic = reviewRows.stream()
+                .collect(Collectors.groupingBy(ProjectTopicMajorReview::getTopicId));
 
         Organization studentMajor = organizationMapper.selectById(student.getOrgId());
         List<StudentSelection> selections = new ArrayList<>();
         for (VolunteerDTO vol : sortedVolunteers) {
             ProjectTopic topic = lockedTopics.get(vol.getTopicId());
-            if (!isTopicVisibleToStudent(topic, student)) {
+            if (!isTopicVisibleToStudent(topic, student,
+                    reviewsByTopic.getOrDefault(topic.getId(), Collections.emptyList()))) {
                 throw new RuntimeException("您不符合该课题的面向专业或年级要求: " + topic.getTopicName());
             }
 
@@ -163,24 +187,18 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
 
         saveBatch(selections);
 
-        // 提交后更新涉及课题的已选人数
-        for (StudentSelection s : selections) {
-            updateSelectedCount(s.getTopicId());
-        }
-
         // 清除该学生缓存 + 对应教师的 candidates 缓存（事务提交后执行）
         cacheHelper.evictAfterCommit("mySelections", String.valueOf(studentId));
         cacheHelper.evictAfterCommit("myPhase", "current_" + studentId);
         cacheHelper.evictAfterCommit("myPhase", "can_" + studentId);
         cacheHelper.bumpStudentDashboardVersionAfterCommit(studentId);
-        for (StudentSelection s : selections) {
-            if (s.getTeacherId() != null) {
-                cacheHelper.evictAfterCommit("candidates", String.valueOf(s.getTeacherId()));
-            }
+        Set<Long> affectedTeacherIds = selections.stream()
+                .map(StudentSelection::getTeacherId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        for (Long teacherId : affectedTeacherIds) {
+            cacheHelper.evictAfterCommit("candidates", String.valueOf(teacherId));
         }
-        // selected_count 已在同一事务内更新，提交后必须让所有共享课题列表缓存失效。
-        cacheHelper.clearAfterCommit("availableTopics");
-
         log.info("学生提交志愿选择, studentId={}, phase={}, count={}", studentId, currentPhase, selections.size());
         saveOperationLog(studentId, student.getRealName(), "志愿选择", "提交" + selections.size() + "个志愿选择(阶段:" + currentPhase + ")", "STUDENT_SELECTION", studentId);
     }
@@ -225,15 +243,15 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         }
     }
 
-    private boolean isTopicVisibleToStudent(ProjectTopic topic, SysUser student) {
+    private boolean isTopicVisibleToStudent(ProjectTopic topic, SysUser student,
+                                             List<ProjectTopicMajorReview> topicReviews) {
         if (student.getOrgId() == null || student.getGrade() == null || student.getGrade().isBlank()) {
             return false;
         }
-        // 最终提交必须再次按“课题 + 学生专业”的审核明细校验，不能只信任课题主表或前端列表。
-        boolean majorMatched = topicMajorReviewMapper.selectCount(new LambdaQueryWrapper<ProjectTopicMajorReview>()
-                .eq(ProjectTopicMajorReview::getTopicId, topic.getId())
-                .eq(ProjectTopicMajorReview::getMajorId, student.getOrgId())
-                .eq(ProjectTopicMajorReview::getStatus, 1)) > 0;
+        // 最终提交仍按“课题 + 学生专业”的审核明细校验，只是审核数据已批量加载到内存。
+        boolean majorMatched = topicReviews.stream()
+                .anyMatch(review -> Objects.equals(review.getMajorId(), student.getOrgId())
+                        && Objects.equals(review.getStatus(), 1));
         boolean gradeMatched = topic.getTargetGrade() != null
                 && !topic.getTargetGrade().isBlank()
                 && student.getGrade().trim().equals(topic.getTargetGrade().trim());
@@ -489,6 +507,17 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     @Cacheable(value = "myPhase", key = "'current_' + #studentId")
     public String getCurrentPhase(Long studentId) {
         SysUser student = sysUserMapper.selectById(studentId);
+        return getCurrentPhase(student, studentId);
+    }
+
+    /**
+     * 使用已查询到的学生对象计算当前阶段，避免提交事务中重复查询 sys_user。
+     */
+    private String getCurrentPhase(SysUser student) {
+        return getCurrentPhase(student, student != null ? student.getId() : null);
+    }
+
+    private String getCurrentPhase(SysUser student, Long studentId) {
         if (student == null) {
             log.warn("getCurrentPhase: 学生不存在, studentId={}", studentId);
             return "PHASE4";
@@ -496,19 +525,57 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
 
         String grade = student.getGrade();
 
-        // 按年级查 TimeNode，找 status=1 且时间窗口内开放的阶段
+        // 阶段节点创建时要求必须绑定年级，且实际编码通常为 SELECTION_P1_2022 这种形式。
+        // 一次查询当前年级的全部选题阶段节点，再在内存中按 PHASE1 -> PHASE4 判断开放状态。
+        LambdaQueryWrapper<TimeNode> wrapper = new LambdaQueryWrapper<>();
+        wrapper.likeRight(TimeNode::getNodeCode, "SELECTION_P")
+                .eq(TimeNode::getTargetGrade, grade);
+        List<TimeNode> phaseNodes = timeNodeService.list(wrapper);
+        Map<Integer, TimeNode> phaseNodeMap = phaseNodes.stream()
+                .filter(node -> node.getNodeCode() != null)
+                .map(node -> Map.entry(parseSelectionPhaseNumber(node.getNodeCode()), node))
+                .filter(entry -> entry.getKey() >= 1 && entry.getKey() <= 4)
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue,
+                        (first, ignored) -> first));
+
+        LocalDateTime now = LocalDateTime.now();
         for (int phaseNum = 1; phaseNum <= 4; phaseNum++) {
-            String baseCode = "SELECTION_P" + phaseNum;
-            String nodeCode = buildNodeCode(baseCode, grade);
-            if (timeNodeService.isNodeOpen(nodeCode, grade)) {
+            TimeNode node = phaseNodeMap.get(phaseNum);
+            if (isNodeOpen(node, now)) {
                 String result = "PHASE" + phaseNum;
-                log.info("getCurrentPhase: studentId={}, grade={}, found open node={} -> {}", studentId, grade, nodeCode, result);
+                log.info("getCurrentPhase: studentId={}, grade={}, found open node={} -> {}", studentId, grade,
+                        node.getNodeCode(), result);
                 return result;
             }
         }
 
         log.info("getCurrentPhase: studentId={}, grade={}, no phase open", studentId, grade);
         return "NO_PHASE";
+    }
+
+    /**
+     * 从 SELECTION_P1_2022 或 SELECTION_P1 中提取阶段编号。
+     */
+    private int parseSelectionPhaseNumber(String nodeCode) {
+        int start = "SELECTION_P".length();
+        int end = nodeCode.indexOf('_', start);
+        String phaseNumber = end >= 0 ? nodeCode.substring(start, end) : nodeCode.substring(start);
+        try {
+            return Integer.parseInt(phaseNumber);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** 在已批量查询出的时间节点上判断是否开放，不再访问数据库。 */
+    private boolean isNodeOpen(TimeNode node, LocalDateTime now) {
+        if (node == null || !Integer.valueOf(1).equals(node.getStatus())) {
+            return false;
+        }
+        if (node.getStartTime() != null && now.isBefore(node.getStartTime())) {
+            return false;
+        }
+        return node.getEndTime() == null || !now.isAfter(node.getEndTime());
     }
 
     /**

@@ -6,4 +6,5 @@ import org.apache.ibatis.annotations.Param;
 import java.util.List;
 @Mapper public interface ProjectTopicMajorReviewMapper extends BaseMapper<ProjectTopicMajorReview> {
  List<ProjectTopicMajorReview> selectByTopicId(@Param("topicId") Long topicId);
+ List<ProjectTopicMajorReview> selectByTopicIds(@Param("topicIds") List<Long> topicIds);
 }

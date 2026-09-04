@@ -2,4 +2,10 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.graduation.mapper.ProjectTopicMajorReviewMapper">
  <select id="selectByTopicId" resultType="com.graduation.entity.ProjectTopicMajorReview">SELECT * FROM project_topic_major_review WHERE topic_id=#{topicId} ORDER BY id</select>
+ <select id="selectByTopicIds" resultType="com.graduation.entity.ProjectTopicMajorReview">
+  SELECT * FROM project_topic_major_review
+  WHERE topic_id IN
+  <foreach collection="topicIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+  ORDER BY topic_id, id
+ </select>
 </mapper>

@@ -10,6 +10,13 @@
     <select id="countByTeacherId" resultType="int">
         SELECT COUNT(*) FROM project_topic WHERE teacher_id = #{teacherId} AND status IN (0, 1)
     </select>
+    <select id="selectByIdsForUpdate" resultType="com.graduation.entity.ProjectTopic">
+        SELECT * FROM project_topic
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
     <select id="selectByIdForUpdate" resultType="com.graduation.entity.ProjectTopic">
         SELECT * FROM project_topic WHERE id = #{id} FOR UPDATE
     </select>
