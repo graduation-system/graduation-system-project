@@ -52,7 +52,7 @@
         </el-form-item>
       </el-form>
       <div class="login-tips">
-        <el-alert title="默认密码: admin123" type="info" :closable="false" show-icon />
+        <el-alert title="手动创建账号使用创建时设定的密码（无默认密码）；批量导入账号的默认密码见用户管理中的“批量导入”说明" type="info" :closable="false" show-icon />
       </div>
     </div>
     </main>

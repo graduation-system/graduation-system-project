@@ -2,11 +2,11 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.graduation.mapper.StudentSelectionMapper">
     <select id="selectByStudentId" resultType="com.graduation.entity.StudentSelection">
-        SELECT * FROM student_selection WHERE student_id = #{studentId} ORDER BY volunteer_order ASC, id DESC
+        SELECT * FROM student_selection WHERE student_id = #{studentId} AND status &lt;&gt; 4 ORDER BY volunteer_order ASC, id DESC
     </select>
     <select id="selectByStudentIdForUpdate" resultType="com.graduation.entity.StudentSelection">
         SELECT * FROM student_selection
-        WHERE student_id = #{studentId}
+        WHERE student_id = #{studentId} AND status &lt;&gt; 4
         ORDER BY id ASC
         FOR UPDATE
     </select>
@@ -19,7 +19,7 @@
                s.selection_phase, s.status, s.create_time, s.update_time
         FROM student_selection s
         INNER JOIN project_topic p ON s.topic_id = p.id
-        WHERE p.teacher_id = #{teacherId}
+        WHERE p.teacher_id = #{teacherId} AND s.status &lt;&gt; 4
         ORDER BY s.volunteer_order ASC, s.id ASC
     </select>
     <select id="selectByTeacherIdVO" resultType="com.graduation.vo.StudentSelectionVO">
@@ -30,7 +30,7 @@
         FROM student_selection s
         INNER JOIN project_topic p ON s.topic_id = p.id
         LEFT JOIN sys_user u ON s.student_id = u.id
-        WHERE p.teacher_id = #{teacherId}
+        WHERE p.teacher_id = #{teacherId} AND s.status &lt;&gt; 4
         ORDER BY u.is_double_innovation DESC, s.volunteer_order ASC, s.id ASC
     </select>
     <select id="countByTopicId" resultType="int">
@@ -60,7 +60,7 @@
     <select id="countDistinctSelectedStudentsByMajor" resultType="int">
         SELECT COUNT(DISTINCT student_id) FROM student_selection
         WHERE student_id IN (
-            SELECT id FROM sys_user WHERE role_codes LIKE '%STUDENT%' AND org_id IN
+            SELECT id FROM sys_user WHERE FIND_IN_SET('STUDENT', role_codes) > 0 AND org_id IN
             <foreach collection="majorIds" item="id" open="(" separator="," close=")">#{id}</foreach>
         )
         AND status = 1
@@ -86,12 +86,22 @@
           AND status = 0
     </update>
 
+    <select id="selectPendingByTopicId" resultType="com.graduation.entity.StudentSelection">
+        SELECT * FROM student_selection
+        WHERE topic_id = #{topicId}
+          AND status = 0
+        <if test="keepId != null">
+          AND id &lt;&gt; #{keepId}
+        </if>
+    </select>
+
     <select id="countCandidatesByTeacherId" resultType="java.lang.Long">
         SELECT COUNT(*)
         FROM student_selection s
         INNER JOIN project_topic p ON s.topic_id = p.id
         LEFT JOIN sys_user u ON s.student_id = u.id
         WHERE p.teacher_id = #{teacherId}
+          AND s.status &lt;&gt; 4
           AND NOT EXISTS (
               SELECT 1
               FROM student_selection s2
@@ -130,6 +140,7 @@
         INNER JOIN project_topic p ON s.topic_id = p.id
         LEFT JOIN sys_user u ON s.student_id = u.id
         WHERE p.teacher_id = #{teacherId}
+          AND s.status &lt;&gt; 4
           AND NOT EXISTS (
               SELECT 1
               FROM student_selection s2
@@ -160,21 +171,25 @@
         ORDER BY
         <choose>
             <when test="sortBy == 'grade'">
-                s.grade ${sortOrder}
+                s.grade
             </when>
             <when test="sortBy == 'className'">
-                u.class_name ${sortOrder}
+                u.class_name
             </when>
             <when test="sortBy == 'volunteerOrder' or sortBy == 'volunteer_order'">
-                s.volunteer_order ${sortOrder}
+                s.volunteer_order
             </when>
             <when test="sortBy == 'selectionPhase' or sortBy == 'selection_phase'">
-                s.selection_phase ${sortOrder}
+                s.selection_phase
             </when>
             <otherwise>
-                s.create_time ${sortOrder}
+                s.create_time
             </otherwise>
         </choose>
+        <choose>
+            <when test="sortOrder == 'asc'">ASC</when>
+            <otherwise>DESC</otherwise>
+        </choose>, s.id DESC
         LIMIT #{offset}, #{size}
     </select>
 </mapper>

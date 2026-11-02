@@ -25,6 +25,7 @@ public interface StudentSelectionMapper extends BaseMapper<StudentSelection> {
     int confirmStudent(@Param("id") Long studentSelectionId,@Param("teacherId") Long teacherId);
     int rejectOtherPendingByStudentId(@Param("studentId") Long studentId, @Param("keepId") Long keepId);
     int rejectOtherPendingByTopicId(@Param("topicId") Long topicId, @Param("keepId") Long keepId);
+    List<StudentSelection> selectPendingByTopicId(@Param("topicId") Long topicId, @Param("keepId") Long keepId);
     
     Long countCandidatesByTeacherId(
             @Param("teacherId") Long teacherId,
@@ -41,7 +42,7 @@ public interface StudentSelectionMapper extends BaseMapper<StudentSelection> {
             @Param("topicName") String topicName,
             @Param("isDoubleInnovation") Integer isDoubleInnovation,
             @Param("selectionPhase") String selectionPhase,
-            @Param("offset") int offset,
+            @Param("offset") long offset,
             @Param("size") int size,
             @Param("sortBy") String sortBy,
             @Param("sortOrder") String sortOrder);

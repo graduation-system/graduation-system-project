@@ -3,10 +3,12 @@ package com.graduation.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.graduation.dto.TopicDTO;
+import com.graduation.entity.Organization;
 import com.graduation.entity.ProjectTopic;
 import com.graduation.entity.SysUser;
 import com.graduation.entity.ProjectTopicMajorReview;
 import com.graduation.mapper.ProjectTopicMajorReviewMapper;
+import com.graduation.mapper.OrganizationMapper;
 import org.springframework.beans.BeanUtils;
 import com.graduation.result.PageResult;
 import com.graduation.result.R;
@@ -27,6 +29,7 @@ public class TopicController {
     private final ProjectTopicService topicService;
     private final SysUserService sysUserService;
     private final ProjectTopicMajorReviewMapper topicMajorReviewMapper;
+    private final OrganizationMapper organizationMapper;
 
     @GetMapping("/page")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
@@ -36,8 +39,10 @@ public class TopicController {
                                              @RequestParam(required = false) String keyword,
                                              @RequestParam(defaultValue = "createTime") String sortField,
                                              @RequestParam(defaultValue = "desc") String sortOrder, Authentication auth) {
+        current = normalizePage(current);
+        size = normalizeSize(size);
         SysUser currentUser = sysUserService.getByUsername(auth.getName());
-        boolean collegeAdmin = currentUser.getRoleCodes() != null && currentUser.getRoleCodes().contains("COLLEGE_ADMIN");
+        boolean collegeAdmin = hasRole(currentUser, "COLLEGE_ADMIN");
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
         // 已撤销申请不进入审核列表，也不应再产生任何审核操作。
         wrapper.ne(ProjectTopic::getStatus, 3);
@@ -61,7 +66,7 @@ public class TopicController {
     }
 
     @GetMapping("/approved")
-    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','TEACHER','STUDENT')")
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','TEACHER')")
     public R<List<ProjectTopic>> approvedTopics(@RequestParam(required = false) String keyword) {
         // 复用 availableTopics 的缓存逻辑，因为 approved 和 available 都是 status=1
         return R.ok(topicService.getAvailableTopics(null, keyword));
@@ -78,6 +83,8 @@ public class TopicController {
             @RequestParam(required = false) Integer isEnterprise,
             @RequestParam(required = false) String teacherName,
             Authentication auth) {
+        page = normalizePage(page);
+        size = normalizeSize(size);
         SysUser student = sysUserService.getByUsername(auth.getName());
         return R.ok(topicService.getAvailableTopicsPageForStudent(
                 student, topicName, targetMajorName, topicType, isEnterprise, teacherName, page, size));
@@ -86,8 +93,17 @@ public class TopicController {
     @GetMapping("/approved-by-teacher")
     @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
     public R<List<ProjectTopic>> approvedTopicsByTeacher(@RequestParam Long teacherId,
-                                                          @RequestParam(required = false) String keyword) {
-        return R.ok(topicService.getAvailableTopicsByTeacher(teacherId, keyword));
+                                                          @RequestParam(required = false) String keyword,
+                                                          @RequestParam(required = false) Long studentId,
+                                                          Authentication auth) {
+        SysUser currentUser = sysUserService.getByUsername(auth.getName());
+        assertAdminCanAccessTeacher(teacherId, currentUser);
+        if (studentId != null) {
+            assertAdminCanAccessStudent(studentId, currentUser);
+        }
+        return R.ok(studentId == null
+                ? topicService.getAvailableTopicsByTeacher(teacherId, keyword)
+                : topicService.getAvailableTopicsByTeacherForStudent(teacherId, studentId, keyword));
     }
 
     @GetMapping("/my")
@@ -102,6 +118,8 @@ public class TopicController {
             @RequestParam(required = false) String sortField,
             @RequestParam(required = false) String sortOrder,
             Authentication auth) {
+        current = normalizePage(current);
+        size = normalizeSize(size);
         SysUser user = sysUserService.getByUsername(auth.getName());
         Page<ProjectTopic> page = new Page<>(current, size);
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
@@ -139,9 +157,30 @@ public class TopicController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','TEACHER','STUDENT')")
-    public R<ProjectTopic> getById(@PathVariable Long id) {
-        return R.ok(topicService.getById(id));
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN','TEACHER')")
+    public R<ProjectTopic> getById(@PathVariable Long id, Authentication auth) {
+        ProjectTopic topic = topicService.getById(id);
+        if (topic == null) {
+            return R.ok(null);
+        }
+
+        SysUser currentUser = sysUserService.getByUsername(auth.getName());
+        if (hasRole(currentUser, "COLLEGE_ADMIN")) {
+            return R.ok(topic);
+        }
+        if (hasRole(currentUser, "DEPT_ADMIN")
+                && topicMajorReviewMapper.selectByTopicId(id).stream()
+                .anyMatch(review -> java.util.Objects.equals(review.getDepartmentId(), currentUser.getOrgId()))) {
+            topic.setReviewItems(topicMajorReviewMapper.selectByTopicId(id).stream()
+                    .filter(review -> java.util.Objects.equals(review.getDepartmentId(), currentUser.getOrgId()))
+                    .toList());
+            return R.ok(topic);
+        }
+        if (hasRole(currentUser, "TEACHER")
+                && java.util.Objects.equals(topic.getTeacherId(), currentUser.getId())) {
+            return R.ok(topic);
+        }
+        throw new org.springframework.security.access.AccessDeniedException("无权访问该课题");
     }
 
     @PostMapping("/submit")
@@ -168,5 +207,62 @@ public class TopicController {
         SysUser user = sysUserService.getByUsername(auth.getName());
         topicService.withdrawTopic(id, user.getId());
         return R.ok();
+    }
+
+    private void assertAdminCanAccessTeacher(Long teacherId, SysUser admin) {
+        if (hasRole(admin, "COLLEGE_ADMIN")) {
+            return;
+        }
+        SysUser teacher = sysUserService.getById(teacherId);
+        if (!hasRole(admin, "DEPT_ADMIN") || teacher == null || !hasRole(teacher, "TEACHER")) {
+            throw new org.springframework.security.access.AccessDeniedException("教师不存在或无权访问");
+        }
+        com.graduation.entity.Organization teacherOrg = organizationMapper.selectById(teacher.getOrgId());
+        if (admin.getOrgId() == null || teacherOrg == null
+                || !(admin.getOrgId().equals(teacher.getOrgId())
+                || admin.getOrgId().equals(teacherOrg.getParentId()))) {
+            throw new org.springframework.security.access.AccessDeniedException("无权访问其他系的教师课题");
+        }
+    }
+
+    private void assertAdminCanAccessStudent(Long studentId, SysUser admin) {
+        SysUser student = sysUserService.getById(studentId);
+        if (student == null || !Integer.valueOf(1).equals(student.getStatus())
+                || !hasRole(student, "STUDENT")) {
+            throw new org.springframework.security.access.AccessDeniedException("Student does not exist or is not accessible");
+        }
+        if (hasRole(admin, "COLLEGE_ADMIN")) {
+            return;
+        }
+        Organization studentMajor = organizationMapper.selectById(student.getOrgId());
+        if (admin.getOrgId() == null || studentMajor == null
+                || !admin.getOrgId().equals(studentMajor.getParentId())) {
+            throw new org.springframework.security.access.AccessDeniedException("Student is outside the department scope");
+        }
+    }
+
+    private boolean hasRole(SysUser user, String role) {
+        if (user == null || user.getRoleCodes() == null) {
+            return false;
+        }
+        return java.util.Arrays.stream(user.getRoleCodes().split(","))
+                .map(String::trim)
+                .anyMatch(role::equals);
+    }
+
+    private int normalizePage(Integer page) {
+        return page == null ? 1 : Math.max(page, 1);
+    }
+
+    private int normalizeSize(Integer size) {
+        return size == null ? 10 : Math.min(Math.max(size, 1), 100);
+    }
+
+    private long normalizePage(long page) {
+        return Math.max(page, 1L);
+    }
+
+    private long normalizeSize(long size) {
+        return Math.min(Math.max(size, 1L), 100L);
     }
 }

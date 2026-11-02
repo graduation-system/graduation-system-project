@@ -2,7 +2,7 @@ package com.graduation.config;
 
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -24,9 +24,9 @@ public class CacheHelper {
     private static final long STUDENT_DASHBOARD_VERSION_TTL_DAYS = 365;
 
     private final CacheManager cacheManager;
-    private final RedisTemplate<String, String> redisTemplate;
+    private final StringRedisTemplate redisTemplate;
 
-    public CacheHelper(CacheManager cacheManager, RedisTemplate<String, String> redisTemplate) {
+    public CacheHelper(CacheManager cacheManager, StringRedisTemplate redisTemplate) {
         this.cacheManager = cacheManager;
         this.redisTemplate = redisTemplate;
     }
@@ -199,6 +199,20 @@ public class CacheHelper {
     public void evictStudentSelectionCachesAfterCommit(Long studentId,
                                                          Collection<Long> teacherIds,
                                                          boolean clearAssignmentStudentPage) {
+        evictStudentSelectionCachesAfterCommit(
+                studentId == null ? Collections.emptySet() : Collections.singleton(studentId),
+                teacherIds, clearAssignmentStudentPage);
+    }
+
+    public void evictStudentSelectionCachesAfterCommit(Collection<Long> studentIds,
+                                                         Collection<Long> teacherIds,
+                                                         boolean clearAssignmentStudentPage) {
+        Set<String> studentKeys = studentIds == null
+                ? Collections.emptySet()
+                : studentIds.stream()
+                        .filter(Objects::nonNull)
+                        .map(String::valueOf)
+                        .collect(Collectors.toSet());
         Set<String> teacherKeys = teacherIds == null
                 ? Collections.emptySet()
                 : teacherIds.stream()
@@ -207,10 +221,12 @@ public class CacheHelper {
                         .collect(Collectors.toSet());
 
         afterCommit(() -> {
-            evict("mySelections", String.valueOf(studentId));
-            evict("myPhase", "current_" + studentId);
-            evict("myPhase", "can_" + studentId);
-            bumpStudentDashboardVersion("student:" + studentId);
+            for (String studentKey : studentKeys) {
+                evict("mySelections", studentKey);
+                evict("myPhase", "current_" + studentKey);
+                evict("myPhase", "can_" + studentKey);
+                bumpStudentDashboardVersion("student:" + studentKey);
+            }
             if (!teacherKeys.isEmpty()) {
                 evict("candidates", teacherKeys);
             }

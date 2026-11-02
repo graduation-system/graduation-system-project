@@ -2,10 +2,10 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.graduation.mapper.MentorAssignmentMapper">
     <select id="selectByTeacherId" resultType="com.graduation.entity.MentorAssignment">
-        SELECT * FROM mentor_assignment WHERE teacher_id = #{teacherId} ORDER BY create_time DESC
+        SELECT * FROM mentor_assignment WHERE teacher_id = #{teacherId} AND status IN (1,2,3) ORDER BY create_time DESC
     </select>
     <select id="selectByStudentId" resultType="com.graduation.entity.MentorAssignment">
-        SELECT * FROM mentor_assignment WHERE student_id = #{studentId} ORDER BY create_time DESC
+        SELECT * FROM mentor_assignment WHERE student_id = #{studentId} AND status IN (1,2,3) ORDER BY create_time DESC
     </select>
     <select id="selectByStudentIdForUpdate" resultType="com.graduation.entity.MentorAssignment">
         SELECT * FROM mentor_assignment
@@ -42,6 +42,34 @@
         <result column="createTime" property="createTime"/>
     </resultMap>
 
+    <select id="countAssignmentPage" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_user s
+        LEFT JOIN mentor_assignment a ON s.id = a.student_id AND a.status IN (1,2,3)
+        LEFT JOIN project_topic p ON p.id = a.topic_id
+        WHERE FIND_IN_SET('STUDENT', s.role_codes) &gt; 0 AND s.status = 1
+            AND (#{grade} IS NULL OR s.grade = #{grade})
+            AND (#{phase} IS NULL OR a.assignment_phase = #{phase})
+            AND (#{studentName} IS NULL OR s.real_name LIKE CONCAT('%', #{studentName}, '%'))
+            AND (#{studentNo} IS NULL OR s.username LIKE CONCAT('%', #{studentNo}, '%'))
+            AND (#{teacherName} IS NULL OR a.teacher_name LIKE CONCAT('%', #{teacherName}, '%'))
+            AND (#{startTime} IS NULL OR a.create_time &gt;= #{startTime})
+            AND (#{endTime} IS NULL OR a.create_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY))
+            AND (#{status} IS NULL OR (a.status = #{status} OR (#{status} = 0 AND a.status IS NULL)))
+            AND (#{className} IS NULL OR s.class_name LIKE CONCAT('%', #{className}, '%'))
+            AND (#{topicName} IS NULL OR a.topic_name LIKE CONCAT('%', #{topicName}, '%'))
+            AND (#{targetMajorName} IS NULL OR p.target_major_names LIKE CONCAT('%', #{targetMajorName}, '%'))
+            <if test="studentId != null">
+                AND s.id = #{studentId}
+            </if>
+            <if test="studentId == null and !collegeAdmin">
+                AND EXISTS (
+                SELECT 1 FROM organization major
+                WHERE major.id = s.org_id AND major.parent_id = #{departmentId}
+                )
+            </if>
+    </select>
+
     <select id="selectAssignmentPage" resultMap="assignmentPageResult">
         SELECT
             a.id,
@@ -61,9 +89,9 @@
             a.is_publicized AS isPublicized,
             a.create_time AS createTime
         FROM sys_user s
-        LEFT JOIN mentor_assignment a ON s.id = a.student_id
+        LEFT JOIN mentor_assignment a ON s.id = a.student_id AND a.status IN (1,2,3)
         LEFT JOIN project_topic p ON p.id = a.topic_id
-        WHERE s.role_codes LIKE '%STUDENT%' AND s.status = 1
+        WHERE FIND_IN_SET('STUDENT', s.role_codes) > 0 AND s.status = 1
             AND (#{grade} IS NULL OR s.grade = #{grade})
             AND (#{phase} IS NULL OR a.assignment_phase = #{phase})
             AND (#{studentName} IS NULL OR s.real_name LIKE CONCAT('%', #{studentName}, '%'))
@@ -75,6 +103,15 @@
             AND (#{className} IS NULL OR s.class_name LIKE CONCAT('%', #{className}, '%'))
             AND (#{topicName} IS NULL OR a.topic_name LIKE CONCAT('%', #{topicName}, '%'))
             AND (#{targetMajorName} IS NULL OR p.target_major_names LIKE CONCAT('%', #{targetMajorName}, '%'))
+            <if test="studentId != null">
+                AND s.id = #{studentId}
+            </if>
+            <if test="studentId == null and !collegeAdmin">
+                AND EXISTS (
+                SELECT 1 FROM organization major
+                WHERE major.id = s.org_id AND major.parent_id = #{departmentId}
+                )
+            </if>
         ORDER BY
         <choose>
             <when test="sortField == 'teacherName'">a.teacher_name</when>
@@ -84,5 +121,6 @@
             <otherwise>a.id</otherwise>
         </choose>
         <choose><when test="sortOrder == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>, a.id DESC, s.id DESC
+        LIMIT #{offset}, #{size}
     </select>
 </mapper>

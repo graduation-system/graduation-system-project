@@ -61,11 +61,18 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             throw new RuntimeException("学生用户不存在");
         }
 
+        if (!hasRole(student, "STUDENT") || !Integer.valueOf(1).equals(student.getStatus())) {
+            throw new RuntimeException("Student account is disabled or does not have the student role");
+        }
+
         String currentPhase = getCurrentPhase(student);
         dto.setSelectionPhase(currentPhase);
 
         if ("PHASE4".equals(currentPhase)) {
             throw new RuntimeException("您已进入第四阶段（手动分配阶段），请联系系管理员进行分配");
+        }
+        if ("NO_PHASE".equals(currentPhase)) {
+            throw new RuntimeException("当前不在选课阶段，无法提交志愿");
         }
 
         String phaseNum = currentPhase.replace("PHASE", "");
@@ -249,13 +256,16 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             return false;
         }
         // 最终提交仍按“课题 + 学生专业”的审核明细校验，只是审核数据已批量加载到内存。
+        boolean topicApproved = Objects.equals(topic.getStatus(), 1)
+                || Objects.equals(topic.getStatus(), 4);
         boolean majorMatched = topicReviews.stream()
                 .anyMatch(review -> Objects.equals(review.getMajorId(), student.getOrgId())
                         && Objects.equals(review.getStatus(), 1));
-        boolean gradeMatched = topic.getTargetGrade() != null
-                && !topic.getTargetGrade().isBlank()
-                && student.getGrade().trim().equals(topic.getTargetGrade().trim());
-        return majorMatched && gradeMatched;
+        // Historical topics may not have target_grade; preserve their legacy unrestricted visibility.
+        boolean gradeMatched = topic.getTargetGrade() == null
+                || topic.getTargetGrade().isBlank()
+                || student.getGrade().trim().equals(topic.getTargetGrade().trim());
+        return topicApproved && majorMatched && gradeMatched;
     }
 
     @Override
@@ -268,8 +278,11 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
     public PageResult<StudentSelection> getByStudentIdPage(Long studentId, String topicName, String teacherName,
             String majorName, String selectionPhase, Integer volunteerOrder, Integer status,
             Integer page, Integer size, String sortBy, String sortOrder) {
+        page = page == null ? 1 : Math.max(page, 1);
+        size = size == null ? 10 : Math.min(Math.max(size, 1), 100);
         LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(StudentSelection::getStudentId, studentId);
+        wrapper.eq(StudentSelection::getStudentId, studentId)
+                .ne(StudentSelection::getStatus, 4);
         
         if (topicName != null && !topicName.trim().isEmpty()) {
             wrapper.like(StudentSelection::getTopicName, topicName);
@@ -332,6 +345,9 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         if (lockedStudent == null) {
             throw new RuntimeException("学生用户不存在");
         }
+        if (!hasRole(lockedStudent, "STUDENT") || !Integer.valueOf(1).equals(lockedStudent.getStatus())) {
+            throw new RuntimeException("Student account is disabled or does not have the student role");
+        }
         List<StudentSelection> lockedSelections =
                 studentSelectionMapper.selectByStudentIdForUpdate(studentId);
         StudentSelection selection = lockedSelections.stream()
@@ -366,10 +382,30 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         if (lockedTeacher == null) {
             throw new RuntimeException("教师用户不存在");
         }
+        if (!hasRole(lockedTeacher, "TEACHER") || !Integer.valueOf(1).equals(lockedTeacher.getStatus())) {
+            throw new RuntimeException("Teacher account is disabled or does not have the teacher role");
+        }
         // 锁定课题行：同一课题的两个教师确认请求会串行执行，保证课题最终只录取一名学生。
         ProjectTopic topic = projectTopicMapper.selectByIdForUpdate(selection.getTopicId());
         if (topic == null || !Objects.equals(topic.getTeacherId(), teacherId)) {
             throw new RuntimeException("课题不存在或不属于当前教师");
+        }
+        if (!(Objects.equals(topic.getStatus(), 1) || Objects.equals(topic.getStatus(), 4))) {
+            throw new RuntimeException("Topic is not available for confirmation");
+        }
+        if (lockedStudent.getOrgId() == null
+                || lockedStudent.getGrade() == null
+                || (topic.getTargetGrade() != null
+                && !topic.getTargetGrade().isBlank()
+                && !topic.getTargetGrade().trim().equals(lockedStudent.getGrade().trim()))) {
+            throw new RuntimeException("Topic grade does not match student");
+        }
+        boolean majorApproved = topicMajorReviewMapper.selectCount(new LambdaQueryWrapper<ProjectTopicMajorReview>()
+                .eq(ProjectTopicMajorReview::getTopicId, topic.getId())
+                .eq(ProjectTopicMajorReview::getMajorId, lockedStudent.getOrgId())
+                .eq(ProjectTopicMajorReview::getStatus, 1)) > 0;
+        if (!majorApproved) {
+            throw new RuntimeException("Topic is not approved for the student's major");
         }
         if (baseMapper.countByTopicId(selection.getTopicId()) > 0) {
             throw new RuntimeException("该课题已录取其他学生，无法重复确认");
@@ -385,6 +421,15 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         if (currentCount >= 8) {
             throw new RuntimeException("该教师已达到最大指导学生数量上限(8人)");
         }
+
+        List<StudentSelection> affectedTopicSelections =
+                studentSelectionMapper.selectPendingByTopicId(selection.getTopicId(), studentSelectionId);
+        Set<Long> affectedStudentIds = affectedTopicSelections.stream()
+                .map(StudentSelection::getStudentId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<Long> affectedTeacherIds = collectTeacherIds(lockedSelections);
+        affectedTeacherIds.addAll(collectTeacherIds(affectedTopicSelections));
 
         int updated = studentSelectionMapper.confirmStudent(studentSelectionId, teacherId);
         if (updated != 1) {
@@ -411,8 +456,8 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         assignmentMapper.insert(assignment);
 
         updateSelectedCount(selection.getTopicId());
-        Set<Long> affectedTeacherIds = collectTeacherIds(lockedSelections);
-        cacheHelper.evictStudentSelectionCachesAfterCommit(studentId, affectedTeacherIds, true);
+        affectedStudentIds.add(studentId);
+        cacheHelper.evictStudentSelectionCachesAfterCommit(affectedStudentIds, affectedTeacherIds, true);
         cacheHelper.clearAfterCommit("availableTopics");
 
         log.info("教师确认录取学生, studentId={}, teacherId={}, topicId={}, rejectedOtherPending=true, rejectedTopicCandidates=true",
@@ -431,8 +476,18 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
 
         Long studentId = requested.getStudentId();
         SysUser lockedStudent = sysUserMapper.selectByIdForUpdate(studentId);
+        SysUser lockedTeacher = sysUserMapper.selectByIdForUpdate(teacherId);
+        if (lockedTeacher == null) {
+            throw new RuntimeException("Teacher user does not exist");
+        }
+        if (!hasRole(lockedTeacher, "TEACHER") || !Integer.valueOf(1).equals(lockedTeacher.getStatus())) {
+            throw new RuntimeException("Teacher account is disabled or does not have the teacher role");
+        }
         if (lockedStudent == null) {
             throw new RuntimeException("学生用户不存在");
+        }
+        if (!hasRole(lockedStudent, "STUDENT") || !Integer.valueOf(1).equals(lockedStudent.getStatus())) {
+            throw new RuntimeException("Student account is disabled or does not have the student role");
         }
         List<StudentSelection> lockedSelections =
                 studentSelectionMapper.selectByStudentIdForUpdate(studentId);
@@ -469,6 +524,15 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         return teacherIds;
     }
 
+    private boolean hasRole(SysUser user, String role) {
+        if (user == null || user.getRoleCodes() == null) {
+            return false;
+        }
+        return java.util.Arrays.stream(user.getRoleCodes().split(","))
+                .map(String::trim)
+                .anyMatch(role::equals);
+    }
+
     @Override
     @Cacheable(value = "candidates", key = "#teacherId")
     public List<StudentSelectionVO> getCandidatesByTeacherId(Long teacherId) {
@@ -484,15 +548,21 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
             Long teacherId, String studentName, String studentNo, String topicName,
             Integer isDoubleInnovation, String selectionPhase,
             Integer page, Integer size, String sortBy, String sortOrder) {
+        page = page == null ? 1 : Math.max(page, 1);
+        size = size == null ? 10 : Math.min(Math.max(size, 1), 100);
         // 查询总数
+        String safeSortBy = Set.of("grade", "className", "volunteerOrder", "volunteer_order",
+                "selectionPhase", "selection_phase", "createTime").contains(sortBy)
+                ? sortBy : "createTime";
+        String safeSortOrder = "asc".equalsIgnoreCase(sortOrder) ? "asc" : "desc";
         Long total = baseMapper.countCandidatesByTeacherId(
                 teacherId, studentName, studentNo, topicName, isDoubleInnovation, selectionPhase);
         
         // 查询列表
-        int offset = (page - 1) * size;
+        long offset = ((long) page - 1L) * size;
         List<StudentSelectionVO> list = baseMapper.selectCandidatesByTeacherIdPage(
                 teacherId, studentName, studentNo, topicName, isDoubleInnovation, selectionPhase,
-                offset, size, sortBy, sortOrder);
+                offset, size, safeSortBy, safeSortOrder);
         
         // 设置当前阶段
         for (StudentSelectionVO vo : list) {
@@ -529,14 +599,17 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         // 一次查询当前年级的全部选题阶段节点，再在内存中按 PHASE1 -> PHASE4 判断开放状态。
         LambdaQueryWrapper<TimeNode> wrapper = new LambdaQueryWrapper<>();
         wrapper.likeRight(TimeNode::getNodeCode, "SELECTION_P")
-                .eq(TimeNode::getTargetGrade, grade);
+                .and(w -> w.eq(TimeNode::getTargetGrade, grade)
+                        .or().isNull(TimeNode::getTargetGrade)
+                        .or().eq(TimeNode::getTargetGrade, ""));
         List<TimeNode> phaseNodes = timeNodeService.list(wrapper);
         Map<Integer, TimeNode> phaseNodeMap = phaseNodes.stream()
                 .filter(node -> node.getNodeCode() != null)
                 .map(node -> Map.entry(parseSelectionPhaseNumber(node.getNodeCode()), node))
                 .filter(entry -> entry.getKey() >= 1 && entry.getKey() <= 4)
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue,
-                        (first, ignored) -> first));
+                        (first, second) -> isExactGrade(first, grade)
+                                ? first : second));
 
         LocalDateTime now = LocalDateTime.now();
         for (int phaseNum = 1; phaseNum <= 4; phaseNum++) {
@@ -551,6 +624,10 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
 
         log.info("getCurrentPhase: studentId={}, grade={}, no phase open", studentId, grade);
         return "NO_PHASE";
+    }
+
+    private boolean isExactGrade(TimeNode node, String grade) {
+        return node != null && grade != null && grade.equals(node.getTargetGrade());
     }
 
     /**
@@ -605,7 +682,9 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
 
         // 查该学生在所有阶段的选题记录
         List<StudentSelection> allSelections = studentSelectionMapper.selectList(
-                new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStudentId, studentId));
+                new LambdaQueryWrapper<StudentSelection>()
+                        .eq(StudentSelection::getStudentId, studentId)
+                        .ne(StudentSelection::getStatus, 4));
 
         boolean hasAnyRecord = !allSelections.isEmpty();
         boolean hasConfirmed = allSelections.stream().anyMatch(s -> s.getStatus() == 1);
@@ -677,7 +756,9 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
 
         // 查该学生的所有选题记录
         List<StudentSelection> allSelections = studentSelectionMapper.selectList(
-                new LambdaQueryWrapper<StudentSelection>().eq(StudentSelection::getStudentId, studentId));
+                new LambdaQueryWrapper<StudentSelection>()
+                        .eq(StudentSelection::getStudentId, studentId)
+                        .ne(StudentSelection::getStatus, 4));
 
         boolean hasAnyRecord = !allSelections.isEmpty();
         boolean hasConfirmed = allSelections.stream().anyMatch(s -> s.getStatus() == 1);

@@ -28,6 +28,7 @@
           <el-option label="未分配" :value="0" />
           <el-option label="已分配" :value="1" />
           <el-option label="已公示" :value="2" />
+          <el-option label="已生效" :value="3" />
         </el-select>
       </el-form-item>
       <el-form-item>
@@ -173,12 +174,12 @@ const isTeacherFull = computed(() => isCapacityExhausted.value
 function statusType(s) {
   if (s === null || s === undefined || s === '' || s === 'null') return 'info'
   const n = Number(s)
-  return { 0: 'info', 1: 'primary', 2: 'success', 3: 'success' }[n] || 'info'
+  return { 0: 'info', 1: 'primary', 2: 'success', 3: 'success', 4: 'warning' }[n] || 'info'
 }
 function statusText(s) {
   if (s === null || s === undefined || s === '' || s === 'null') return '未分配'
   const n = Number(s)
-  return { 0: '待分配', 1: '已分配', 2: '已公示', 3: '已完成' }[n] || '未知'
+  return { 0: '待分配', 1: '已分配', 2: '已公示', 3: '已生效', 4: '历史失效' }[n] || '未知'
 }
 
 async function loadData() {
@@ -214,7 +215,7 @@ async function loadTopics(teacherId) {
   }
   topicLoading.value = true
   try {
-    topics.value = await getApprovedTopicsByTeacher(teacherId)
+    topics.value = await getApprovedTopicsByTeacher(teacherId, undefined, assignForm.studentId)
   } catch (e) {
     topics.value = []
   } finally {

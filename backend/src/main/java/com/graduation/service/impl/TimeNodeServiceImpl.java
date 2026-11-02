@@ -211,6 +211,8 @@ public class TimeNodeServiceImpl extends ServiceImpl<TimeNodeMapper, TimeNode> i
     private void refreshTimeNodeCachesAfterCommit(String grade) {
         cacheHelper.clearAfterCommit("timeNode");
         cacheHelper.clearAfterCommit("myPhase");
+        cacheHelper.clearAfterCommit("candidates");
         cacheHelper.bumpStudentDashboardGradeVersionAfterCommit(grade);
     }
+
 }

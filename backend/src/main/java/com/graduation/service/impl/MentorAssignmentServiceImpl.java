@@ -31,6 +31,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -60,6 +62,9 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
     @Transactional(rollbackFor = Exception.class)
     public void manualAssign(Long studentId, Long oldTopicId, Long topicId, Long teacherId, String phase,
                              String adjustReason, Long operatorId, String operatorName) {
+        if (!"PHASE4".equals(phase)) {
+            throw new RuntimeException("Manual assignment is only allowed in phase 4");
+        }
         if (adjustReason == null || adjustReason.isBlank()) {
             throw new RuntimeException("请填写调整原因");
         }
@@ -68,6 +73,25 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         SysUser student = sysUserMapper.selectByIdForUpdate(studentId);
         if (student == null) {
             throw new RuntimeException("学生用户不存在");
+        }
+
+        if (!hasRole(student, "STUDENT") || !Integer.valueOf(1).equals(student.getStatus())) {
+            throw new RuntimeException("Student account is disabled or does not have the student role");
+        }
+        if (student.getGrade() == null || student.getGrade().isBlank()) {
+            throw new RuntimeException("Student grade is incomplete");
+        }
+
+        SysUser operator = sysUserMapper.selectById(operatorId);
+        if (operator == null || !Integer.valueOf(1).equals(operator.getStatus())
+                || (!hasRole(operator, "DEPT_ADMIN") && !hasRole(operator, "COLLEGE_ADMIN"))) {
+            throw new RuntimeException("Invalid assignment operator");
+        }
+        if (!hasRole(operator, "COLLEGE_ADMIN")) {
+            Organization studentMajor = organizationMapper.selectById(student.getOrgId());
+            if (studentMajor == null || !Objects.equals(studentMajor.getParentId(), operator.getOrgId())) {
+                throw new RuntimeException("Operator cannot assign students outside their department");
+            }
         }
 
         // 与教师确认录取使用同一把学生志愿行锁，避免手动分配和录取确认并发产生两个导师。
@@ -87,9 +111,41 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         if (lockedTeacher == null) {
             throw new RuntimeException("教师用户不存在");
         }
+        if (!hasRole(lockedTeacher, "TEACHER") || !Integer.valueOf(1).equals(lockedTeacher.getStatus())) {
+            throw new RuntimeException("教师用户未启用或不具备教师角色");
+        }
+        if (!hasRole(operator, "COLLEGE_ADMIN")) {
+            Organization teacherOrg = organizationMapper.selectById(lockedTeacher.getOrgId());
+            if (operator.getOrgId() == null || teacherOrg == null
+                    || !(Objects.equals(operator.getOrgId(), lockedTeacher.getOrgId())
+                    || Objects.equals(operator.getOrgId(), teacherOrg.getParentId()))) {
+                throw new RuntimeException("系管理员只能分配本系教师");
+            }
+        }
 
         // 锁定课题行，保证管理员手动分配也遵守“一课题一学生”。
-        ProjectTopic topic = projectTopicMapper.selectByIdForUpdate(topicId);
+        Set<Long> affectedTopicIdSet = new TreeSet<>();
+        affectedTopicIdSet.add(topicId);
+        if (oldTopicId != null) {
+            affectedTopicIdSet.add(oldTopicId);
+        }
+        for (MentorAssignment oldAssignment : existingAssignments) {
+            if (oldAssignment.getTopicId() != null) {
+                affectedTopicIdSet.add(oldAssignment.getTopicId());
+            }
+        }
+        for (StudentSelection selection : lockedSelections) {
+            if (Objects.equals(selection.getStatus(), SELECTION_ACCEPTED)
+                    && selection.getTopicId() != null) {
+                affectedTopicIdSet.add(selection.getTopicId());
+            }
+        }
+        List<Long> affectedTopicIds = new java.util.ArrayList<>(affectedTopicIdSet);
+        List<ProjectTopic> lockedTopics = projectTopicMapper.selectByIdsForUpdate(affectedTopicIds);
+        ProjectTopic topic = lockedTopics.stream()
+                .filter(item -> Objects.equals(item.getId(), topicId))
+                .findFirst()
+                .orElse(null);
         if (topic == null) {
             throw new RuntimeException("课题不存在");
         }
@@ -102,18 +158,22 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         if (!topicApproved || !majorApproved) {
             throw new RuntimeException("该学生所属专业的课题尚未审核通过，无法分配");
         }
-        if (!Objects.equals(topic.getTargetGrade(), student.getGrade())) {
+        if (topic.getTargetGrade() != null && !topic.getTargetGrade().isBlank()
+                && !Objects.equals(topic.getTargetGrade().trim(), student.getGrade().trim())) {
             throw new RuntimeException("课题面向年级与学生年级不一致，无法分配");
         }
         if (!Objects.equals(topic.getTeacherId(), teacherId)) {
             throw new RuntimeException("指定教师不是该课题的负责人");
         }
 
-        // 优先更新前端传来的旧课题记录，否则更新当前最新分配记录，始终只保留一条当前分配。
+        // 优先更新当前有效分配；指定旧课题时允许复用对应历史记录，否则创建新的当前分配。
         MentorAssignment assignment = existingAssignments.stream()
-                .filter(item -> oldTopicId != null && Objects.equals(item.getTopicId(), oldTopicId))
+                .filter(item -> item.getStatus() != null && item.getStatus() >= 1 && item.getStatus() <= 3)
                 .findFirst()
-                .orElseGet(() -> existingAssignments.stream().findFirst().orElse(null));
+                .orElseGet(() -> existingAssignments.stream()
+                        .filter(item -> oldTopicId != null && Objects.equals(item.getTopicId(), oldTopicId))
+                        .findFirst()
+                        .orElse(null));
 
         List<MentorAssignment> topicAssignments = baseMapper.selectByTopicIdForUpdate(topicId);
         boolean topicAssignedToOtherStudent = topicAssignments.stream()
@@ -143,12 +203,32 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
             throw new RuntimeException("该教师已达到最大指导学生数量上限(" + MAX_STUDENTS_PER_TEACHER + "人)");
         }
 
+        List<StudentSelection> affectedTopicSelections =
+                studentSelectionMapper.selectPendingByTopicId(topicId, null);
+        Set<Long> affectedStudentIds = affectedTopicSelections.stream()
+                .map(StudentSelection::getStudentId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<Long> affectedTeacherIds = collectTeacherIds(lockedSelections);
+        affectedTeacherIds.addAll(collectTeacherIds(affectedTopicSelections));
+
         // 优先复用学生历史中的同一课题志愿；不存在时才新增管理员手动录取记录。
         StudentSelection matchedSelection = lockedSelections.stream()
                 .filter(item -> Objects.equals(item.getTopicId(), topicId)
                         && Objects.equals(item.getTeacherId(), teacherId))
                 .max(Comparator.comparing(StudentSelection::getId))
                 .orElse(null);
+
+        // 先释放原学生的已录取志愿，避免新志愿写入时触发唯一约束。
+        for (StudentSelection item : lockedSelections) {
+            if (Objects.equals(item.getId(), matchedSelection == null ? null : matchedSelection.getId())) {
+                continue;
+            }
+            if (Objects.equals(item.getStatus(), SELECTION_ACCEPTED)) {
+                item.setStatus(SELECTION_ADJUSTED);
+                studentSelectionMapper.updateById(item);
+            }
+        }
         if (matchedSelection == null) {
             matchedSelection = new StudentSelection();
             matchedSelection.setStudentId(student.getId());
@@ -163,7 +243,7 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
             matchedSelection.setTeacherId(topic.getTeacherId());
             matchedSelection.setTeacherName(topic.getTeacherName());
             matchedSelection.setVolunteerOrder(0);
-            matchedSelection.setSelectionPhase(phase != null ? phase : "PHASE4");
+            matchedSelection.setSelectionPhase("PHASE4");
             matchedSelection.setStatus(SELECTION_ACCEPTED);
             matchedSelection.setCreateTime(LocalDateTime.now());
             matchedSelection.setUpdateTime(LocalDateTime.now());
@@ -177,18 +257,36 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         studentSelectionMapper.rejectOtherPendingByStudentId(studentId, matchedSelection.getId());
         studentSelectionMapper.rejectOtherPendingByTopicId(topicId, matchedSelection.getId());
 
-        // 原已录取记录标记为“已调整”；其他待确认志愿统一关闭，确保最终只有一条已录取记录。
+        // 其他待确认志愿统一关闭，确保最终只有一条已录取记录。
         for (StudentSelection item : lockedSelections) {
             if (Objects.equals(item.getId(), matchedSelection.getId())) {
                 continue;
             }
-            if (Objects.equals(item.getStatus(), SELECTION_ACCEPTED)) {
-                item.setStatus(SELECTION_ADJUSTED);
-                studentSelectionMapper.updateById(item);
-            } else if (Objects.equals(item.getStatus(), SELECTION_PENDING)) {
+            if (Objects.equals(item.getStatus(), SELECTION_PENDING)) {
                 item.setStatus(SELECTION_REJECTED);
                 studentSelectionMapper.updateById(item);
             }
+        }
+
+        String originalAssignment = assignment == null ? "无最终分配" : describeAssignment(assignment);
+        if (assignment != null && assignment.getId() != null
+                && assignment.getStatus() != null
+                && assignment.getStatus() >= 1
+                && assignment.getStatus() <= 3) {
+            baseMapper.insert(historyCopy(assignment));
+        }
+
+        // 先释放原有有效分配，避免新分配写入时触发学生唯一约束。
+        for (MentorAssignment oldAssignment : existingAssignments) {
+            if ((assignment != null && Objects.equals(oldAssignment.getId(), assignment.getId()))
+                    || oldAssignment.getStatus() == null
+                    || oldAssignment.getStatus() < 1
+                    || oldAssignment.getStatus() > 3) {
+                continue;
+            }
+            oldAssignment.setStatus(4);
+            oldAssignment.setUpdateTime(LocalDateTime.now());
+            updateById(oldAssignment);
         }
 
         if (assignment == null) {
@@ -202,7 +300,7 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         assignment.setTopicName(topic.getTopicName());
         assignment.setTeacherId(teacherId);
         assignment.setTeacherName(topic.getTeacherName());
-        assignment.setAssignmentPhase(phase != null ? phase : "PHASE4");
+        assignment.setAssignmentPhase("PHASE4");
         assignment.setAssignMethod("MANUAL");
         assignment.setStatus(1);
         assignment.setIsPublicized(0);
@@ -212,20 +310,6 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         } else {
             updateById(assignment);
         }
-        // 手动分配后同步课题的实际录取人数。
-        int selectedCount = studentSelectionMapper.countSelectedStudentsByTopicId(topicId);
-        topic.setSelectedCount(selectedCount);
-        projectTopicMapper.updateById(topic);
-        cacheHelper.clearAfterCommit("availableTopics");
-
-        // mentor_assignment 没有历史失效状态，删除同一学生的旧分配记录，只保留当前这一条。
-        for (MentorAssignment oldAssignment : existingAssignments) {
-            if (!Objects.equals(oldAssignment.getId(), assignment.getId())) {
-                baseMapper.deleteById(oldAssignment.getId());
-            }
-        }
-
-        Set<Long> affectedTeacherIds = collectTeacherIds(lockedSelections);
         for (MentorAssignment oldAssignment : existingAssignments) {
             if (oldAssignment.getTeacherId() != null) {
                 affectedTeacherIds.add(oldAssignment.getTeacherId());
@@ -234,11 +318,16 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         if (teacherId != null) {
             affectedTeacherIds.add(teacherId);
         }
-        cacheHelper.evictStudentSelectionCachesAfterCommit(studentId, affectedTeacherIds, true);
 
-        String originalAssignment = existingAssignments.isEmpty()
-                ? "无最终分配"
-                : describeAssignment(existingAssignments.get(0));
+        // 所有志愿状态完成后再同步旧课题和新课题的实际录取人数。
+        for (ProjectTopic affectedTopic : lockedTopics) {
+            int selectedCount = studentSelectionMapper.countSelectedStudentsByTopicId(affectedTopic.getId());
+            affectedTopic.setSelectedCount(selectedCount);
+            projectTopicMapper.updateById(affectedTopic);
+        }
+        affectedStudentIds.add(studentId);
+        cacheHelper.evictStudentSelectionCachesAfterCommit(affectedStudentIds, affectedTeacherIds, true);
+
         String newAssignment = topic.getTeacherName() + " / " + topic.getTopicName();
         log.info("管理员调整分配, studentId={}, operatorId={}, teacherId={}, topicId={}, singleAssignment=true",
                 studentId, operatorId, teacherId, topicId);
@@ -249,6 +338,24 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
 
     private String describeAssignment(MentorAssignment assignment) {
         return assignment.getTeacherName() + " / " + assignment.getTopicName();
+    }
+
+    private MentorAssignment historyCopy(MentorAssignment source) {
+        MentorAssignment history = new MentorAssignment();
+        org.springframework.beans.BeanUtils.copyProperties(source, history);
+        history.setId(null);
+        history.setStatus(4);
+        history.setUpdateTime(LocalDateTime.now());
+        return history;
+    }
+
+    private boolean hasRole(SysUser user, String role) {
+        if (user == null || user.getRoleCodes() == null) {
+            return false;
+        }
+        return java.util.Arrays.stream(user.getRoleCodes().split(","))
+                .map(String::trim)
+                .anyMatch(role::equals);
     }
 
     private Set<Long> collectTeacherIds(List<StudentSelection> selections) {

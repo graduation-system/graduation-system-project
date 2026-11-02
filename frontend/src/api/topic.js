@@ -12,11 +12,11 @@ export function getAvailableTopicsPage(params) {
   return request({ url: '/topic/available-page', method: 'get', params })
 }
 
-export function getApprovedTopicsByTeacher(teacherId, keyword) {
+export function getApprovedTopicsByTeacher(teacherId, keyword, studentId) {
   return request({
     url: '/topic/approved-by-teacher',
     method: 'get',
-    params: { teacherId, ...(keyword ? { keyword } : {}) }
+    params: { teacherId, ...(keyword ? { keyword } : {}), ...(studentId ? { studentId } : {}) }
   })
 }
 

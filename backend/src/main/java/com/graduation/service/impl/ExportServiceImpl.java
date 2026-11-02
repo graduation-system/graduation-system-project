@@ -102,6 +102,7 @@ public class ExportServiceImpl implements ExportService {
         return "待审核";
     }
     private String assignmentStatusText(Integer status) {
+        if (Objects.equals(status, 4)) return "历史失效";
         return Objects.equals(status, 3) ? "已生效" : Objects.equals(status, 2) ? "已公示" : "已分配";
     }
     private String qualificationReviewText(TeacherQualification qualification, Long deptId) {

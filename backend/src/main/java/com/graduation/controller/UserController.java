@@ -12,6 +12,7 @@ import com.graduation.vo.UserImportResultVO;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -80,7 +81,10 @@ public class UserController {
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN')")
     public R<Void> create(@RequestBody SysUser user) {
         validateClassName(user);
-        user.setPassword(passwordEncoder.encode(user.getPassword() != null ? user.getPassword() : "admin123"));
+        if (user.getPassword() == null || user.getPassword().trim().isEmpty()) {
+            return R.fail("请输入密码");
+        }
+        user.setPassword(passwordEncoder.encode(user.getPassword()));
         user.setStatus(1);
         user.setCreateTime(LocalDateTime.now());
         return userService.save(user) ? R.ok() : R.fail();
@@ -142,8 +146,9 @@ public class UserController {
 
     @GetMapping("/list")
     @PreAuthorize("hasAnyAuthority('COLLEGE_ADMIN','DEPT_ADMIN')")
-    public R<List<SysUser>> list(@RequestParam(required = false) String roleType) {
-        return R.ok(userService.listByRole(roleType));
+    public R<List<SysUser>> list(@RequestParam(required = false) String roleType, Authentication auth) {
+        SysUser currentUser = userService.getByUsername(auth.getName());
+        return R.ok(scopedUserList(currentUser, roleType));
     }
 
     @PutMapping("/advisor")
@@ -188,5 +193,32 @@ public class UserController {
             @RequestParam(required = false) String grade) {
         List<String> names = userService.getClassNamesByOrgAndGrade(orgId, grade);
         return R.ok(names);
+    }
+
+    private List<SysUser> scopedUserList(SysUser currentUser, String roleType) {
+        if (currentUser == null || hasRole(currentUser, "COLLEGE_ADMIN") || currentUser.getOrgId() == null) {
+            return userService.listByRole(roleType);
+        }
+        if (roleType != null && !"TEACHER".equals(roleType) && !"STUDENT".equals(roleType)) {
+            return List.of();
+        }
+        Long departmentId = currentUser.getOrgId();
+        List<Long> allowedOrgIds = organizationService.list(new LambdaQueryWrapper<Organization>()
+                        .eq(Organization::getStatus, 1)
+                        .and(wrapper -> wrapper.eq(Organization::getParentId, departmentId)
+                                .or().eq(Organization::getId, departmentId)))
+                .stream().map(Organization::getId).toList();
+        return userService.listByRole(roleType).stream()
+                .filter(user -> user.getOrgId() != null && allowedOrgIds.contains(user.getOrgId()))
+                .toList();
+    }
+
+    private boolean hasRole(SysUser user, String role) {
+        if (user == null || user.getRoleCodes() == null) {
+            return false;
+        }
+        return java.util.Arrays.stream(user.getRoleCodes().split(","))
+                .map(String::trim)
+                .anyMatch(role::equals);
     }
 }

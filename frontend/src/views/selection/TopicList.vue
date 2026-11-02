@@ -95,7 +95,7 @@
             <span style="flex:1;">{{ topic.topicName }}</span>
             <el-button v-if="volunteerList.length > 1" type="danger" link size="small" @click="removeVolunteer(index)">删除</el-button>
           </div>
-          <el-select v-model="selectedTopicId" placeholder="添加志愿课题" @change="addVolunteer" clearable style="width:100%;" :disabled="volunteerList.length >= 4 || !selectionAllowed">
+          <el-select v-model="selectedTopicId" filterable remote reserve-keyword :remote-method="searchVolunteerTopics" placeholder="搜索并添加志愿课题" @change="addVolunteer" clearable style="width:100%;" :disabled="volunteerList.length >= 4 || !selectionAllowed" :loading="volunteerSearching">
             <el-option v-for="t in filteredAvailableTopics" :key="t.id" :label="`${t.topicName}（${t.teacherName}${t.isAdvisorTopic ? ' [本科导师]' : ''}）`" :value="t.id" :disabled="isAlreadyVolunteer(t.id)" />
           </el-select>
           <div style="font-size: 12px; color: #909399;">已选 {{ volunteerList.length }}/4 个志愿</div>
@@ -128,7 +128,8 @@ const selectedTopic = ref(null)
 const selectedTopicId = ref(null)
 const volunteerList = ref([])
 const availableTopics = ref([])
-const selectionAllowed = ref(true)
+const volunteerSearching = ref(false)
+const selectionAllowed = ref(false)
 const selectionTip = ref('')
 const currentPhaseLabel = ref('')
 const previewVisible = ref(false)
@@ -175,8 +176,30 @@ async function loadData() {
       isAdvisorTopic: advisorId && t.teacherId === advisorId
     }))
     pagination.total = result.total
-    availableTopics.value = tableData.value
   } catch (e) { /* silent */ } finally { loading.value = false }
+}
+
+async function searchVolunteerTopics(keyword = '') {
+  if (!selectionAllowed.value || volunteerList.value.length >= 4) return
+  volunteerSearching.value = true
+  try {
+    const result = await getAvailableTopicsPage({
+      page: 1,
+      size: 20,
+      topicName: keyword || undefined,
+      topicType: searchForm.topicType || undefined,
+      isEnterprise: searchForm.isEnterprise,
+      teacherName: searchForm.teacherName || undefined
+    })
+    availableTopics.value = (result.records || []).map(t => ({
+      ...t,
+      isAdvisorTopic: userStore.advisorId && t.teacherId === userStore.advisorId
+    }))
+  } catch (e) {
+    availableTopics.value = []
+  } finally {
+    volunteerSearching.value = false
+  }
 }
 
 function getAttachmentList(path) {
@@ -218,7 +241,7 @@ function handlePageChange(page) {
 async function checkSelectionAllowed() {
   try {
     const res = await getMyPhase()
-    selectionAllowed.value = res.canSelect
+    selectionAllowed.value = res.canSelect === true
     currentPhaseLabel.value = '当前阶段：' + getPhaseLabel(res.phase)
     if (res.reason === 'submitted') {
       selectionTip.value = '您已完成志愿提交，当前不可再次选择'
@@ -232,7 +255,7 @@ async function checkSelectionAllowed() {
       selectionTip.value = ''
     }
   } catch (e) {
-    selectionAllowed.value = true
+    selectionAllowed.value = false
     selectionTip.value = '状态加载异常，请刷新页面重试'
   }
 }
@@ -257,6 +280,7 @@ function handleSelect(row) {
   selectedTopicId.value = null
   // 从列表点击“选择”时，该课题就是第一个志愿，后续下拉框可再添加其他志愿。
   volunteerList.value = [{ id: row.id, topicName: row.topicName }]
+  searchVolunteerTopics()
   selectVisible.value = true
 }
 
@@ -267,7 +291,7 @@ function addVolunteer(topicId) {
     selectedTopicId.value = null
     return
   }
-  const topic = tableData.value.find(t => t.id === topicId)
+  const topic = availableTopics.value.find(t => t.id === topicId)
   if (topic) {
     volunteerList.value.push({ id: topic.id, topicName: topic.topicName })
   }

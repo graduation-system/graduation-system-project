@@ -34,6 +34,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -43,6 +44,7 @@ import java.util.stream.Collectors;
 public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, ProjectTopic> implements ProjectTopicService {
 
     private static final int MAX_TOPICS_PER_TEACHER = 12;
+    private static final Set<String> ALLOWED_TOPIC_TYPES = Set.of("DESIGN", "THEORY", "APPLICATION", "OTHER");
 
     private final OperationLogMapper operationLogMapper;
     private final SysUserMapper sysUserMapper;
@@ -56,15 +58,19 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
     @Transactional(rollbackFor = Exception.class)
     public void submitTopic(TopicDTO dto, Long teacherId) {
         checkTimeNode("TOPIC", null, "课题申报");
+        validateTopic(dto);
+
+        SysUser teacher = sysUserMapper.selectByIdForUpdate(teacherId);
+        if (teacher == null) {
+            throw new RuntimeException("教师用户不存在");
+        }
+        if (!hasRole(teacher, "TEACHER") || !Integer.valueOf(1).equals(teacher.getStatus())) {
+            throw new RuntimeException("教师用户未启用或不具备教师角色");
+        }
 
         int currentCount = countByTeacher(teacherId);
         if (currentCount >= MAX_TOPICS_PER_TEACHER) {
             throw new RuntimeException("每位教师最多提交" + MAX_TOPICS_PER_TEACHER + "个课题，当前已达上限");
-        }
-
-        SysUser teacher = sysUserMapper.selectById(teacherId);
-        if (teacher == null) {
-            throw new RuntimeException("教师用户不存在");
         }
 
         List<Long> targetMajorIds = parseMajorIds(dto.getTargetMajorIds());
@@ -80,18 +86,19 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
 
         ProjectTopic topic = new ProjectTopic();
         topic.setTopicCode("TOPIC-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
-        topic.setTopicName(dto.getTopicName());
+        topic.setTopicName(dto.getTopicName().trim());
         topic.setTargetGrade(dto.getTargetGrade().trim());
         topic.setTargetMajorIds(joinIds(targetMajorIds));
         topic.setTargetMajorNames(targetMajorIds.stream().map(id -> majors.get(id).getName()).collect(Collectors.joining(",")));
-        topic.setTopicType(dto.getTopicType());
-        topic.setIsEnterprise(dto.getIsEnterprise());
-        topic.setEnterpriseName(dto.getEnterpriseName());
-        topic.setEnterpriseAttachmentPath(dto.getEnterpriseAttachmentPath());
-        topic.setAttachmentPath(dto.getAttachmentPath());
-        topic.setAbstractContent(dto.getAbstractContent());
-        topic.setTechRoute(dto.getTechRoute());
-        topic.setExpectedResult(dto.getExpectedResult());
+        boolean enterprise = Integer.valueOf(1).equals(dto.getIsEnterprise());
+        topic.setTopicType(dto.getTopicType().trim());
+        topic.setIsEnterprise(enterprise ? 1 : 0);
+        topic.setEnterpriseName(enterprise ? dto.getEnterpriseName().trim() : null);
+        topic.setEnterpriseAttachmentPath(enterprise ? trimToNull(dto.getEnterpriseAttachmentPath()) : null);
+        topic.setAttachmentPath(trimToNull(dto.getAttachmentPath()));
+        topic.setAbstractContent(dto.getAbstractContent().trim());
+        topic.setTechRoute(dto.getTechRoute().trim());
+        topic.setExpectedResult(dto.getExpectedResult().trim());
         topic.setTeacherId(teacherId);
         topic.setTeacherName(teacher.getRealName());
         topic.setStatus(0);
@@ -110,10 +117,17 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
     public void reviewTopic(Long id, Long majorId, Integer status, String reason, String rejectAttachmentPath, Long reviewerId) {
         if (majorId == null) throw new RuntimeException("请选择要审核的专业");
         if (status == null || (status != 1 && status != 2)) throw new RuntimeException("审核状态不正确");
+        SysUser reviewerForRoleCheck = sysUserMapper.selectById(reviewerId);
+        if (reviewerForRoleCheck == null
+                || !Integer.valueOf(1).equals(reviewerForRoleCheck.getStatus())
+                || (!hasRole(reviewerForRoleCheck, "COLLEGE_ADMIN")
+                && !hasRole(reviewerForRoleCheck, "DEPT_ADMIN"))) {
+            throw new RuntimeException("Reviewer is not an active administrator");
+        }
         // 与志愿提交/确认/手动分配共用课题行锁，避免审核状态与选题写入交叉覆盖。
         ProjectTopic topic=baseMapper.selectByIdForUpdate(id); if(topic==null) throw new RuntimeException("课题不存在"); if(topic.getStatus()!=null && topic.getStatus()==3) throw new RuntimeException("该课题已撤销，不能再审核");
         List<ProjectTopicMajorReview> rs=topicMajorReviewMapper.selectByTopicId(id); ProjectTopicMajorReview target=rs.stream().filter(r->majorId==null||majorId.equals(r.getMajorId())).findFirst().orElse(null);
-        if(target==null) throw new RuntimeException("该课题不面向此专业"); SysUser reviewer=sysUserMapper.selectById(reviewerId); boolean college=reviewer!=null&&reviewer.getRoleCodes()!=null&&reviewer.getRoleCodes().contains("COLLEGE_ADMIN");
+        if(target==null) throw new RuntimeException("该课题不面向此专业"); SysUser reviewer=sysUserMapper.selectById(reviewerId); boolean college=hasRole(reviewer, "COLLEGE_ADMIN");
         if(!college&&(reviewer==null||reviewer.getOrgId()==null||!reviewer.getOrgId().equals(target.getDepartmentId()))) throw new RuntimeException("无权审核该专业的课题"); if(target.getStatus()!=0) throw new RuntimeException("该专业已审核，无法重复操作");
         target.setStatus(status); target.setRejectReason(reason); target.setRejectAttachmentPath(status==2?rejectAttachmentPath:null); target.setReviewerId(reviewerId); target.setReviewTime(LocalDateTime.now()); topicMajorReviewMapper.updateById(target); refreshTopicSummary(topic); cacheHelper.clearAfterCommit("availableTopics");
         saveOperationLog(reviewerId,reviewer!=null?reviewer.getRealName():"系统","课题审核","课题"+target.getMajorName()+"审核"+(status==1?"通过":"拒绝")+": "+StrUtil.nullToEmpty(reason),"PROJECT_TOPIC",id);
@@ -149,10 +163,71 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         return list(wrapper);
     }
 
+    private void validateTopic(TopicDTO dto) {
+        if (dto == null) throw new RuntimeException("课题申报数据不能为空");
+        requireText(dto.getTopicName(), "请输入课题名称");
+        requireText(dto.getTargetGrade(), "请输入面向年级");
+        requireText(dto.getTopicType(), "请选择课题类型");
+        requireText(dto.getAbstractContent(), "请输入研究内容摘要");
+        requireText(dto.getTechRoute(), "请输入技术路线");
+        requireText(dto.getExpectedResult(), "请输入预期成果");
+        if (!ALLOWED_TOPIC_TYPES.contains(dto.getTopicType().trim())) {
+            throw new RuntimeException("课题类型不正确");
+        }
+        if (dto.getAbstractContent().trim().length() < 200) {
+            throw new RuntimeException("研究内容摘要不少于200字");
+        }
+        if (dto.getAbstractContent().trim().length() > 500) {
+            throw new RuntimeException("研究内容摘要不能超过500字");
+        }
+        if (dto.getTopicName().trim().length() > 200) {
+            throw new RuntimeException("课题名称长度不能超过200个字符");
+        }
+        if (!dto.getTargetGrade().trim().matches("\\d{4}")) {
+            throw new RuntimeException("面向年级格式不正确");
+        }
+        if (dto.getIsEnterprise() != null && dto.getIsEnterprise() != 0 && dto.getIsEnterprise() != 1) {
+            throw new RuntimeException("校企协同标志不正确");
+        }
+        if (Integer.valueOf(1).equals(dto.getIsEnterprise())) {
+            requireText(dto.getEnterpriseName(), "校企协同课题必须填写企业名称");
+            if (dto.getEnterpriseName().trim().length() > 200) {
+                throw new RuntimeException("企业名称长度不能超过200个字符");
+            }
+        }
+    }
+
+    private void requireText(String value, String message) {
+        if (value == null || value.isBlank()) throw new RuntimeException(message);
+    }
+
+    private String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    @Override
+    public List<ProjectTopic> getAvailableTopicsByTeacherForStudent(Long teacherId, Long studentId, String keyword) {
+        LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
+        wrapper.in(ProjectTopic::getStatus, 1, 4)
+                .eq(ProjectTopic::getTeacherId, teacherId)
+                .apply("NOT EXISTS (SELECT 1 FROM student_selection ss "
+                        + "WHERE ss.topic_id = project_topic.id AND ss.status = 1 AND ss.student_id <> {0})", studentId)
+                .apply("NOT EXISTS (SELECT 1 FROM mentor_assignment ma "
+                        + "WHERE ma.topic_id = project_topic.id AND ma.status IN (1, 2, 3) AND ma.student_id <> {0})", studentId);
+        if (keyword != null && !keyword.isEmpty()) {
+            wrapper.and(w -> w.like(ProjectTopic::getTopicName, keyword)
+                    .or().like(ProjectTopic::getTopicCode, keyword));
+        }
+        wrapper.orderByDesc(ProjectTopic::getCreateTime);
+        return list(wrapper);
+    }
+
     @Override
     public PageResult<ProjectTopic> getAvailableTopicsPage(String topicName, String targetMajorName,
                                                             String topicType, Integer isEnterprise, String teacherName,
                                                             Integer page, Integer size) {
+        page = page == null ? 1 : Math.max(page, 1);
+        size = size == null ? 10 : Math.min(Math.max(size, 1), 100);
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
         wrapper.in(ProjectTopic::getStatus, 1, 4).exists("SELECT 1 FROM project_topic_major_review r WHERE r.topic_id = project_topic.id AND r.status = 1");
         
@@ -186,6 +261,8 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
                                                                       String targetMajorName, String topicType,
                                                                       Integer isEnterprise, String teacherName,
                                                                       Integer page, Integer size) {
+        page = page == null ? 1 : Math.max(page, 1);
+        size = size == null ? 10 : Math.min(Math.max(size, 1), 100);
         if (student == null || student.getOrgId() == null || student.getGrade() == null
                 || student.getGrade().isBlank()) {
             return new PageResult<>(0L, java.util.Collections.emptyList(), page, size);
@@ -193,12 +270,14 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
 
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
         // 总表状态只是汇总；学生可见性严格取决于“该学生专业”的审核明细是否通过。
-        wrapper.ne(ProjectTopic::getStatus, 3)
+        wrapper.in(ProjectTopic::getStatus, 1, 4)
                 // 以已录取记录为准，不能用可能遗留的 selected_count 过滤待审核志愿。
                 .notExists("SELECT 1 FROM student_selection ss WHERE ss.topic_id = project_topic.id AND ss.status = 1")
-                // 学生专业必须在课题的面向专业列表中，且年级必须严格匹配。
+                // New topics are grade-scoped; historical topics without a grade remain compatible.
                 .apply("EXISTS (SELECT 1 FROM project_topic_major_review r WHERE r.topic_id = project_topic.id AND r.major_id = {0} AND r.status = 1)", student.getOrgId())
-                .eq(ProjectTopic::getTargetGrade, student.getGrade().trim());
+                .and(w -> w.isNull(ProjectTopic::getTargetGrade)
+                        .or().eq(ProjectTopic::getTargetGrade, "")
+                        .or().eq(ProjectTopic::getTargetGrade, student.getGrade().trim()));
 
         if (topicName != null && !topicName.isBlank()) {
             wrapper.like(ProjectTopic::getTopicName, topicName.trim());
@@ -324,5 +403,14 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         logEntry.setTargetId(targetId);
         logEntry.setCreateTime(LocalDateTime.now());
         operationLogMapper.insert(logEntry);
+    }
+
+    private boolean hasRole(SysUser user, String role) {
+        if (user == null || user.getRoleCodes() == null) {
+            return false;
+        }
+        return java.util.Arrays.stream(user.getRoleCodes().split(","))
+                .map(String::trim)
+                .anyMatch(role::equals);
     }
 }

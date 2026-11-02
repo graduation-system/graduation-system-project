@@ -9,14 +9,34 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-this-root-password}
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./backend/src/main/resources/db/graduation_system_backup.sql:/docker-entrypoint-initdb.d/01-graduation-system.sql:ro
+      - ./sql/db_backup.sql:/docker-entrypoint-initdb.d/01-graduation-system.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u$$MYSQL_USER -p$$MYSQL_PASSWORD || exit 1"]
+      test: ["CMD-SHELL", "mysqladmin ping --protocol=TCP -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 30s
     restart: unless-stopped
+
+  mysql-migrate:
+    image: mysql:8.0.39-debian
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-graduation_system_backup}
+      MYSQL_USER: ${MYSQL_USER:-graduation}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-this-app-password}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - ./sql/migrations/20260908_selection_integrity_constraints.sql:/migration/selection-integrity.sql:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+          mysql --connect-timeout=5 --host=mysql --user="$$MYSQL_USER" --password="$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" < /migration/selection-integrity.sql && exit 0;
+          sleep 3;
+        done;
+        exit 1
 
   redis:
     image: redis:7-alpine
@@ -47,6 +67,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      mysql-migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     volumes:

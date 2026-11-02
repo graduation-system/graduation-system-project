@@ -172,7 +172,7 @@ import { getMySelectionsPage, getMyPhase } from '@/api/selection'
 
 const loading = ref(false)
 const tableData = ref([])
-const canSelect = ref(true)
+const canSelect = ref(false)
 const selectionTip = ref('')
 const currentPhaseLabel = ref('')
 
@@ -194,7 +194,7 @@ const pagination = ref({
 const detailVisible = ref(false)
 const currentDetail = ref(null)
 
-function statusText(s) { return { 0: '待确认', 1: '已录取', 2: '已拒绝', 3: '已调整' }[s] || '未知' }
+function statusText(s) { return { 0: '待确认', 1: '已录取', 2: '已拒绝', 3: '已调整', 4: '历史无效' }[s] || '未知' }
 function phaseText(p) { return { PHASE1: '第一阶段', PHASE2: '第二阶段', PHASE3: '第三阶段', PHASE4: '第四阶段' }[p] || p }
 
 function formatTime(time) {
@@ -254,7 +254,7 @@ function handleDetail(row) {
 async function loadPhase() {
   try {
     const res = await getMyPhase()
-    canSelect.value = res.canSelect
+    canSelect.value = res.canSelect === true
     currentPhaseLabel.value = '当前阶段：' + res.phase
     if (res.reason === 'submitted') {
       selectionTip.value = '您已完成志愿提交，当前不可再次选择'
@@ -265,7 +265,10 @@ async function loadPhase() {
     } else {
       selectionTip.value = ''
     }
-  } catch (e) { /* silent */ }
+  } catch (e) {
+    canSelect.value = false
+    selectionTip.value = '状态加载异常，请刷新页面重试'
+  }
 }
 
 onMounted(async () => {

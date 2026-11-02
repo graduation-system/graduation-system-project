@@ -43,6 +43,8 @@ public interface ProjectTopicService extends IService<ProjectTopic> {
      */
     List<ProjectTopic> getAvailableTopicsByTeacher(Long teacherId, String keyword);
 
+    List<ProjectTopic> getAvailableTopicsByTeacherForStudent(Long teacherId, Long studentId, String keyword);
+
     /**
      * 根据教师ID查询课题列表
      */

@@ -15,7 +15,7 @@ public class StudentUserImportDTO {
     @ExcelProperty("性别")
     private String gender;
 
-    @ExcelProperty("手机号")
+    @ExcelProperty("手机号（选填）")
     private String phone;
 
     @ExcelProperty("邮箱（选填）")

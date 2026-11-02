@@ -97,7 +97,8 @@ public class DashboardController {
 
         boolean canSelect = studentSelectionService.canSelect(student.getId());
         String selectionReason = studentSelectionService.getCanSelectReason(student.getId());
-        boolean assigned = !assignments.isEmpty() && assignments.get(0).getStatus() != null && assignments.get(0).getStatus() >= 1;
+        boolean assigned = assignments.stream().anyMatch(item -> item.getStatus() != null
+                && item.getStatus() >= 1 && item.getStatus() <= 3);
 
         List<TimeNode> timeNodes = timeNodeMapper.selectList(new LambdaQueryWrapper<TimeNode>()
                 .eq(TimeNode::getStatus, 1)
@@ -176,8 +177,11 @@ public class DashboardController {
         boolean canSelect = studentSelectionService.canSelect(student.getId());
         String selectionReason = studentSelectionService.getCanSelectReason(student.getId());
         boolean hasConfirmedSelection = selections.stream().anyMatch(item -> Objects.equals(item.getStatus(), 1));
-        MentorAssignment latestAssignment = assignments.isEmpty() ? null : assignments.get(0);
-        boolean assigned = latestAssignment != null && latestAssignment.getStatus() != null && latestAssignment.getStatus() >= 1;
+        MentorAssignment latestAssignment = assignments.stream()
+                .filter(item -> item.getStatus() != null && item.getStatus() >= 1 && item.getStatus() <= 3)
+                .findFirst().orElse(null);
+        boolean assigned = latestAssignment != null && latestAssignment.getStatus() != null
+                && latestAssignment.getStatus() >= 1 && latestAssignment.getStatus() <= 3;
 
         // 本科导师与毕业设计选题指导教师分开显示，避免未完成选题时混淆两种身份。
         String undergraduateAdvisorName = "暂未确定";
@@ -367,7 +371,10 @@ public class DashboardController {
             DoubleInnovationApplication doubleApplication) {
         List<Map<String, Object>> activities = new ArrayList<>();
         selections.forEach(item -> activities.add(activity("提交第" + item.getVolunteerOrder() + "志愿：" + item.getTopicName(), item.getUpdateTime())));
-        assignments.stream().limit(1).forEach(item -> activities.add(activity("导师分配结果：" + item.getTeacherName(), item.getUpdateTime())));
+        assignments.stream()
+                .filter(item -> item.getStatus() != null && item.getStatus() >= 1 && item.getStatus() <= 3)
+                .limit(1)
+                .forEach(item -> activities.add(activity("导师分配结果：" + item.getTeacherName(), item.getUpdateTime())));
         if (doubleApplication != null) activities.add(activity("双创立项申请状态：" + doubleStatusLabel(doubleApplication), doubleApplication.getUpdateTime()));
         return activities.stream().sorted((left, right) -> {
             LocalDateTime leftTime = (LocalDateTime) left.get("time");

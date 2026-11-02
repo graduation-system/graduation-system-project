@@ -191,20 +191,17 @@
           <ul style="margin: 0; padding-left: 20px; font-size: 13px; color: #606266;">
             <li>第一行为表头，数据从第二行开始</li>
             <template v-if="importForm.roleType === 'STUDENT'">
-              <li>必填列：学号、姓名、性别、手机号、年级、班级、所属专业</li>
-            </template>
-            <template v-else>
-              <li>必填列：工号、姓名、性别、手机号、所属机构</li>
-            </template>
-            <template v-if="importForm.roleType === 'STUDENT'">
-              <li>可选填：邮箱、导师工号（需为系统中已启用的教师）</li>
+              <li>必填列：学号、姓名、性别、年级、班级、所属专业</li>
+              <li>可选填：手机号、邮箱、导师工号（需为系统中已启用的教师）</li>
               <li>所属专业需对应机构管理中的专业名称</li>
+              <li>学生默认密码：Kjxy@2027</li>
             </template>
             <template v-else>
+              <li>必填列：工号、姓名</li>
               <li>可选填：邮箱</li>
-              <li>所属机构需对应机构管理中的系或专业名称</li>
+              <li>所属机构选填；填写时需对应机构管理中的系或专业名称</li>
+              <li>教师默认密码：Jsj@22183321</li>
             </template>
-            <li>默认密码：admin123</li>
           </ul>
         </div>
       </div>

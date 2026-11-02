@@ -52,17 +52,17 @@
           <el-input v-model="formData.name" />
         </el-form-item>
         <el-form-item label="类型" prop="orgType">
-          <el-select v-model="formData.orgType" :disabled="!!formData.id" style="width: 100%;">
+          <el-select v-model="formData.orgType" :disabled="!!formData.id" style="width: 100%;" @change="onTypeChange">
             <el-option label="学院" value="COLLEGE" />
             <el-option label="系" value="DEPT" />
             <el-option label="专业" value="MAJOR" />
           </el-select>
         </el-form-item>
-        <el-form-item label="父机构">
+        <el-form-item label="父机构" v-if="formData.orgType !== 'COLLEGE'">
           <el-tree-select
             v-model="formData.parentId"
-            :data="treeData"
-            :props="{ label: 'name', value: 'id', children: 'children' }"
+            :data="parentTreeData"
+            :props="{ label: 'name', value: 'id', children: 'children', disabled: 'disabled' }"
             check-strictly
             placeholder="请选择"
             style="width: 100%;"
@@ -91,7 +91,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getOrgTree, getOrgPage, createOrg, updateOrg, deleteOrg } from '@/api/org'
 
@@ -126,6 +126,60 @@ function flattenTree(nodes, list = []) {
     if (node.children) flattenTree(node.children, list)
   }
   return list
+}
+
+// 由扁平机构列表构建树结构（依据 parentId 关联父子关系）
+function buildTree(list) {
+  const nodeMap = new Map()
+  const roots = []
+  list.forEach(o => nodeMap.set(o.id, { ...o, children: [] }))
+  list.forEach(o => {
+    const node = nodeMap.get(o.id)
+    if (o.parentId && nodeMap.has(o.parentId)) {
+      nodeMap.get(o.parentId).children.push(node)
+    } else {
+      roots.push(node)
+    }
+  })
+  return roots
+}
+
+// 根据当前选择的机构类型，筛选可作为“父机构”的候选列表
+//  - 学院(COLLEGE)：无上级，父机构选择器隐藏
+//  - 系(DEPT)：父机构只能是“院”层级(COLLEGE)
+//  - 专业(MAJOR)：父机构只能是“系”层级(DEPT)，院仅作分组展示且不可选；
+//                  系下面的“专业”节点展示出来但置灰禁用，避免被误选为父机构
+const parentTreeData = computed(() => {
+  const all = treeData.value || []
+  if (formData.orgType === 'COLLEGE') return []
+  if (formData.orgType === 'DEPT') {
+    return buildTree(all)
+      .filter(n => n.orgType === 'COLLEGE')
+      .map(n => { const { children, ...rest } = n; return rest })
+  }
+  if (formData.orgType === 'MAJOR') {
+    return buildTree(all)
+      .filter(n => n.orgType === 'COLLEGE')
+      .map(college => ({
+        ...college,
+        disabled: true,
+        children: (college.children || [])
+          .filter(c => c.orgType === 'DEPT')
+          .map(dept => ({
+            ...dept,
+            children: (dept.children || [])
+              .filter(m => m.orgType === 'MAJOR')
+              .map(m => ({ ...m, disabled: true }))
+          }))
+      }))
+      .filter(college => (college.children || []).length > 0)
+  }
+  return all
+})
+
+// 切换机构类型后，之前选择的父机构可能已不符合层级要求，清空重选
+function onTypeChange() {
+  formData.parentId = null
 }
 
 async function loadData() {

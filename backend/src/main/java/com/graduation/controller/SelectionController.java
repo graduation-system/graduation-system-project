@@ -14,6 +14,7 @@ import com.graduation.service.StudentSelectionService;
 import com.graduation.vo.StudentSelectionVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -33,7 +34,9 @@ public class SelectionController {
     @PreAuthorize("hasAnyAuthority('STUDENT','TEACHER')")
     public R<List<StudentSelection>> mySelections(Authentication auth) {
         SysUser user = sysUserService.getByUsername(auth.getName());
-        return R.ok(selectionService.getByStudentId(user.getId()));
+        return R.ok(hasRole(user, "STUDENT")
+                ? selectionService.getByStudentId(user.getId())
+                : selectionService.getByTeacherId(user.getId()));
     }
 
     /**
@@ -53,6 +56,8 @@ public class SelectionController {
             @RequestParam(defaultValue = "createTime") String sortBy,
             @RequestParam(defaultValue = "desc") String sortOrder,
             Authentication auth) {
+        page = normalizePage(page);
+        size = normalizeSize(size);
         SysUser user = sysUserService.getByUsername(auth.getName());
         PageResult<StudentSelection> result = selectionService.getByStudentIdPage(
                 user.getId(), topicName, teacherName, majorName, selectionPhase,
@@ -62,13 +67,22 @@ public class SelectionController {
 
     @GetMapping("/teacher/{teacherId}")
     @PreAuthorize("hasAnyAuthority('TEACHER')")
-    public R<List<StudentSelection>> byTeacher(@PathVariable Long teacherId) {
-        return R.ok(selectionService.getByTeacherId(teacherId));
+    public R<List<StudentSelection>> byTeacher(@PathVariable Long teacherId, Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        if (!user.getId().equals(teacherId)) {
+            throw new AccessDeniedException("只能查询本人的选题记录");
+        }
+        return R.ok(selectionService.getByTeacherId(user.getId()));
     }
 
     @GetMapping("/topic/{topicId}")
-    @PreAuthorize("hasAnyAuthority('TEACHER','STUDENT')")
-    public R<List<StudentSelection>> byTopic(@PathVariable Long topicId) {
+    @PreAuthorize("hasAnyAuthority('TEACHER')")
+    public R<List<StudentSelection>> byTopic(@PathVariable Long topicId, Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        ProjectTopic topic = topicService.getById(topicId);
+        if (topic == null || !user.getId().equals(topic.getTeacherId())) {
+            throw new AccessDeniedException("只能查询本人课题的选题记录");
+        }
         return R.ok(selectionService.getByTopicId(topicId));
     }
 
@@ -77,11 +91,21 @@ public class SelectionController {
     public R<PageResult<StudentSelection>> page(@RequestParam(defaultValue = "1") long current,
                                                  @RequestParam(defaultValue = "10") long size,
                                                  @RequestParam(required = false) String grade,
-                                                 @RequestParam(required = false) String phase) {
+                                                 @RequestParam(required = false) String phase,
+                                                 Authentication auth) {
+        current = normalizePage(current);
+        size = normalizeSize(size);
+        SysUser currentUser = sysUserService.getByUsername(auth.getName());
         Page<StudentSelection> page = new Page<>(current, size);
         LambdaQueryWrapper<StudentSelection> wrapper = new LambdaQueryWrapper<>();
+        wrapper.ne(StudentSelection::getStatus, 4);
         if (grade != null && !grade.isEmpty()) wrapper.eq(StudentSelection::getGrade, grade);
         if (phase != null && !phase.isEmpty()) wrapper.eq(StudentSelection::getSelectionPhase, phase);
+        if (!hasRole(currentUser, "COLLEGE_ADMIN")) {
+            wrapper.apply("EXISTS (SELECT 1 FROM organization major "
+                    + "WHERE major.id = student_selection.major_id AND major.parent_id = {0})",
+                    currentUser != null ? currentUser.getOrgId() : null);
+        }
         wrapper.orderByDesc(StudentSelection::getId);
         Page<StudentSelection> result = selectionService.page(page, wrapper);
         return R.ok(new PageResult<>(result.getTotal(), result.getRecords(), current, size));
@@ -148,7 +172,7 @@ public class SelectionController {
     }
 
     @GetMapping("/topics/available")
-    @PreAuthorize("hasAnyAuthority('STUDENT','TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('TEACHER','DEPT_ADMIN','COLLEGE_ADMIN')")
     public R<List<ProjectTopic>> availableTopics(@RequestParam(required = false) String type,
                                                     @RequestParam(required = false) String keyword) {
         return R.ok(topicService.getAvailableTopics(type, keyword));
@@ -165,6 +189,8 @@ public class SelectionController {
             @RequestParam(required = false) Integer isEnterprise,
             @RequestParam(required = false) String teacherName,
             Authentication auth) {
+        page = normalizePage(page);
+        size = normalizeSize(size);
         SysUser student = sysUserService.getByUsername(auth.getName());
         return R.ok(topicService.getAvailableTopicsPageForStudent(
                 student, topicName, targetMajorName, topicType, isEnterprise, teacherName, page, size));
@@ -183,6 +209,8 @@ public class SelectionController {
             @RequestParam(defaultValue = "10") Integer size,
             @RequestParam(defaultValue = "createTime") String sortBy,
             @RequestParam(defaultValue = "desc") String sortOrder) {
+        page = normalizePage(page);
+        size = normalizeSize(size);
         SysUser user = sysUserService.getByUsername(auth.getName());
         PageResult<StudentSelectionVO> result = selectionService.getCandidatesByTeacherIdPage(
                 user.getId(), studentName, studentNo, topicName, isDoubleInnovation, selectionPhase,
@@ -204,5 +232,30 @@ public class SelectionController {
         SysUser user = sysUserService.getByUsername(auth.getName());
         selectionService.rejectStudent(id, user.getId());
         return R.ok();
+    }
+
+    private boolean hasRole(SysUser user, String role) {
+        if (user == null || user.getRoleCodes() == null) {
+            return false;
+        }
+        return java.util.Arrays.stream(user.getRoleCodes().split(","))
+                .map(String::trim)
+                .anyMatch(role::equals);
+    }
+
+    private int normalizePage(Integer page) {
+        return page == null ? 1 : Math.max(page, 1);
+    }
+
+    private int normalizeSize(Integer size) {
+        return size == null ? 10 : Math.min(Math.max(size, 1), 100);
+    }
+
+    private long normalizePage(long page) {
+        return Math.max(page, 1L);
+    }
+
+    private long normalizeSize(long size) {
+        return Math.min(Math.max(size, 1L), 100L);
     }
 }

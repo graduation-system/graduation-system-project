@@ -12,15 +12,9 @@ public class TeacherUserImportDTO {
     @ExcelProperty("姓名")
     private String realName;
 
-    @ExcelProperty("性别")
-    private String gender;
-
-    @ExcelProperty("手机号")
-    private String phone;
-
     @ExcelProperty("邮箱（选填）")
     private String email;
 
-    @ExcelProperty("所属机构")
+    @ExcelProperty("所属机构（选填）")
     private String orgName;
 }
