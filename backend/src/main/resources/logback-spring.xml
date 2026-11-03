@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  日志落盘结构（目录由 logging.file.path 控制，容器内为 /app/logs，挂载到宿主机 ./logs）：
+
+    logs/
+    ├── app/
+    │   ├── graduation-system.log          当前运行日志（全量 INFO 及以上）
+    │   ├── graduation-system.2026-11-02.0.log.gz   按天/按大小滚动，自动 gzip
+    │   └── error.log                      只收 ERROR，排查异常时直接看这个文件
+    └── cas/
+        ├── cas.log                        统一认证专用（CAS 校验请求/返回 XML、回调处理）
+        └── cas.2026-11-02.0.log.gz
+
+  保留策略全部可通过环境变量覆盖（见 application.yml 的 log.* 段与 docker-compose.yml），
+  不需要改代码或重新打包。
+-->
+<configuration>
+
+    <springProperty scope="context" name="LOG_PATH" source="logging.file.path" defaultValue="logs"/>
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="graduation-system"/>
+
+    <!-- 应用日志滚动策略 -->
+    <springProperty scope="context" name="APP_MAX_FILE_SIZE" source="log.app.max-file-size" defaultValue="50MB"/>
+    <springProperty scope="context" name="APP_MAX_HISTORY" source="log.app.max-history" defaultValue="30"/>
+    <springProperty scope="context" name="APP_TOTAL_SIZE_CAP" source="log.app.total-size-cap" defaultValue="2GB"/>
+
+    <!-- 统一认证日志滚动策略（排查登录问题用，保留更久） -->
+    <springProperty scope="context" name="CAS_MAX_FILE_SIZE" source="log.cas.max-file-size" defaultValue="50MB"/>
+    <springProperty scope="context" name="CAS_MAX_HISTORY" source="log.cas.max-history" defaultValue="90"/>
+    <springProperty scope="context" name="CAS_TOTAL_SIZE_CAP" source="log.cas.total-size-cap" defaultValue="1GB"/>
+
+    <property name="LOG_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{40} - %msg%n"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- 全量应用日志 -->
+    <appender name="APP_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_PATH}/app/${APP_NAME}.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/app/${APP_NAME}.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${APP_MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${APP_MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${APP_TOTAL_SIZE_CAP}</totalSizeCap>
+            <cleanHistoryOnStart>true</cleanHistoryOnStart>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- 只收 ERROR：出问题时不用在几万行 INFO 里翻 -->
+    <appender name="ERROR_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_PATH}/app/error.log</file>
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>ERROR</level>
+            <onMatch>ACCEPT</onMatch>
+            <onMismatch>DENY</onMismatch>
+        </filter>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/app/error.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${APP_MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${APP_MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${APP_TOTAL_SIZE_CAP}</totalSizeCap>
+            <cleanHistoryOnStart>true</cleanHistoryOnStart>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- 统一认证专用：CAS 校验请求、返回 XML、回调处理、自动开户 -->
+    <appender name="CAS_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_PATH}/cas/cas.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/cas/cas.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${CAS_MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${CAS_MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${CAS_TOTAL_SIZE_CAP}</totalSizeCap>
+            <cleanHistoryOnStart>true</cleanHistoryOnStart>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="APP_FILE"/>
+        <appender-ref ref="ERROR_FILE"/>
+    </root>
+
+    <!-- 统一认证相关日志固定 INFO，且额外写一份到 cas/cas.log -->
+    <logger name="com.graduation.service.CasService" level="INFO" additivity="true">
+        <appender-ref ref="CAS_FILE"/>
+    </logger>
+    <logger name="com.graduation.controller.AuthController" level="INFO" additivity="true">
+        <appender-ref ref="CAS_FILE"/>
+    </logger>
+
+</configuration>

@@ -123,7 +123,7 @@ const menuList = computed(() => {
       { path: '/system/org', title: '组织架构', icon: Setting },
       { path: '/system/timenode', title: '时间节点', icon: Calendar },
       { path: '/system/operation-log', title: '操作日志', icon: Memo },
-      { path: '/qualification/review', title: '资质审核', icon: DocumentChecked },
+      { path: '/qualification/review', title: '导师资格审查', icon: DocumentChecked },
       { path: '/qualification/double-review', title: '双创立项审核', icon: DocumentChecked },
       { path: '/topic/review', title: '课题审核', icon: Document },
       { path: '/assignment/list', title: '分配结果', icon: List },
@@ -132,7 +132,7 @@ const menuList = computed(() => {
     )
   } else if (type === 'DEPT_ADMIN') {
     menus.push(
-      { path: '/qualification/review', title: '资质审核', icon: DocumentChecked },
+      { path: '/qualification/review', title: '导师资格审查', icon: DocumentChecked },
       { path: '/topic/review', title: '课题审核', icon: Document },
       { path: '/assignment/list', title: '分配结果', icon: List },
       { path: '/assignment/manual', title: '手动分配', icon: EditPen },
@@ -140,8 +140,8 @@ const menuList = computed(() => {
     )
   } else if (type === 'TEACHER') {
     menus.push(
-      { path: '/qualification/submit', title: '提交资质', icon: Upload },
-      { path: '/qualification/my', title: '我的资质', icon: Document },
+      { path: '/qualification/submit', title: '导师资格申报', icon: Upload },
+      { path: '/qualification/my', title: '我的导师资格申报', icon: Document },
       { path: '/topic/submit', title: '提交课题', icon: Plus },
       { path: '/topic/my', title: '我的课题', icon: Files },
       { path: '/selection/my-students', title: '我的学生', icon: User },
@@ -203,19 +203,29 @@ async function handleCommand(command) {
     }
     const hadToken = Boolean(userStore.token)
     userStore.logout()
+    let casLogoutUrl = ''
     if (hadToken) {
       try {
-        const res = await getCasLogoutUrl()
-        // 如果有 CAS 注销 URL，执行单点注销
-        if (res) {
-          window.location.href = res
-          return
-        }
+        casLogoutUrl = await getCasLogoutUrl()
       } catch {
-        // CAS 注销失败，仍执行本地注销
+        // 获取 CAS 注销地址失败，忽略，仍执行本地注销
       }
     }
-    router.push('/login')
+    if (casLogoutUrl) {
+      // 后台请求 CAS 注销接口：该接口会无条件向浏览器下发删除 TGC/SESSION 的 Cookie，
+      // 从而清掉 CAS 会话。这里用 fetch(no-cors) 而不是整页跳转，既能真正注销，
+      // 又不会把用户停在 CAS 的“注销成功”页上。
+      try {
+        await Promise.race([
+          fetch(casLogoutUrl, { mode: 'no-cors', credentials: 'include', cache: 'no-store' }),
+          new Promise(resolve => setTimeout(resolve, 2000)),
+        ])
+      } catch {
+        // CAS 注销请求失败也不影响后续回到登录页
+      }
+    }
+    // 无论是否成功注销 CAS，都回到系统登录页
+    window.location.replace('/login')
   }
 }
 </script>

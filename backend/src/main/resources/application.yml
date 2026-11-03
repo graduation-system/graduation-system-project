@@ -54,6 +54,26 @@ mybatis-plus:
       logic-delete-value: 1
       logic-not-delete-value: 0
 
+# 日志：控制台 + 滚动文件。目录结构见 logback-spring.xml 顶部注释
+#   logs/app/ 应用日志（含 error.log）  logs/cas/ 统一认证专用日志
+logging:
+  file:
+    path: ${LOG_PATH:logs}
+  level:
+    root: info
+    com.graduation: info
+
+# 日志保留策略：全部可用环境变量覆盖，改完重启容器生效，无需改代码
+log:
+  app:
+    max-file-size: ${LOG_APP_MAX_FILE_SIZE:50MB}
+    max-history: ${LOG_APP_MAX_HISTORY:30}          # 天
+    total-size-cap: ${LOG_APP_TOTAL_SIZE_CAP:2GB}
+  cas:
+    max-file-size: ${LOG_CAS_MAX_FILE_SIZE:50MB}
+    max-history: ${LOG_CAS_MAX_HISTORY:90}          # 天（登录问题回查周期长，保留更久）
+    total-size-cap: ${LOG_CAS_TOTAL_SIZE_CAP:1GB}
+
 # JWT
 jwt:
   secret: GraduationSystemSecretKey2025abcdefghijklmnopqrstuvwxyz1234567890
@@ -63,7 +83,7 @@ jwt:
 
 # CAS
 cas:
-  base-path: http://mycas.hut.edu.cn/cas
+  base-path: https://mycas.hut.edu.cn/cas
 
 # Knife4j
 knife4j:

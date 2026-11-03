@@ -19,7 +19,7 @@
       <!-- CAS 统一登录按钮 -->
       <el-form-item v-if="!hasTicket">
         <el-button type="success" :loading="casLoading" class="login-btn" @click="handleCasLogin">
-          统一账号登录
+          学校统一认证登录
         </el-button>
       </el-form-item>
 
@@ -96,9 +96,9 @@ onMounted(() => {
     } else if (error === 'no_ticket') {
       errorMsg = 'CAS 未返回登录票据，请重新登录'
     } else if (error === 'cas_login_failed') {
-      errorMsg = '统一账号登录失败，请重试'
+      errorMsg = '学校统一认证登录失败，请重试'
     } else if (error === 'cas_validation_failed') {
-      errorMsg = '统一账号票据验证失败，请重试'
+      errorMsg = '学校统一认证票据验证失败，请重试'
     } else if (error === 'cas_unavailable') {
       errorMsg = '统一认证服务暂时不可用，请稍后重试'
     } else if (error === 'cas_response_invalid') {

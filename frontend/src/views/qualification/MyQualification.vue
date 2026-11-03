@@ -2,7 +2,7 @@
   <el-card shadow="never">
     <template #header>
       <div class="card-header">
-        <span>我的资质申报</span>
+        <span>我的导师资格申报</span>
         <div class="search-bar">
           <el-select v-model="query.majorId" placeholder="申报专业" clearable style="width: 160px" @change="handleSearch">
             <el-option v-for="m in majors" :key="m.id" :label="m.name" :value="m.id" />

@@ -1,0 +1,18 @@
+# 本地开发专用 profile：仅在 IDE 直接运行 Spring Boot 时手动激活。
+# 激活方式（任选其一）：
+#   1) IDE 运行配置 → Active profiles 填 local
+#   2) 环境变量 SPRING_PROFILES_ACTIVE=local
+#   3) 启动参数 --spring.profiles.active=local
+#
+# 背景：本机直接跑 Spring Boot 不会读取 docker-compose 的 .env，
+# 会回退到 CasProperties 的 localhost 默认值，导致 CAS 报"未授权服务 / 没有权限"。
+# 这里把 service 指向服务器已在统一认证平台授权的 https://bysj.hut.edu.cn 域名，
+# 使点击「统一账号登录」能正常打开哈工大 CAS 登录页。
+#
+# 重要限制：CAS 登录成功后会把浏览器重定向回 bysj.hut.edu.cn（服务器），
+# 回调不会回到本地，因此本地无法完成最终登录。完整 SSO 回路请在服务器上验证。
+cas:
+  base-path: https://mycas.hut.edu.cn/cas
+  service-url: https://bysj.hut.edu.cn/api/auth/cas-callback
+  frontend-url: https://bysj.hut.edu.cn
+  frontend-login-url: https://bysj.hut.edu.cn/login

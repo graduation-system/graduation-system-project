@@ -11,5 +11,8 @@ backend/target/
 
 # Runtime logs and local uploaded files
 *.log
+logs/
+backend/logs/
+log-export/
 backend/uploads/
 uploads/

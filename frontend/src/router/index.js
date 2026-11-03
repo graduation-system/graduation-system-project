@@ -19,9 +19,9 @@ const routes = [
       { path: 'system/timenode', component: () => import('@/views/system/TimeNodeManage.vue'), meta: { title: '时间节点', roles: ['COLLEGE_ADMIN'] } },
       { path: 'system/operation-log', component: () => import('@/views/system/OperationLog.vue'), meta: { title: '操作日志', roles: ['COLLEGE_ADMIN'] } },
       // 资质申报
-      { path: 'qualification/submit', component: () => import('@/views/qualification/QualificationSubmit.vue'), meta: { title: '提交资质', roles: ['TEACHER'] } },
-      { path: 'qualification/my', component: () => import('@/views/qualification/MyQualification.vue'), meta: { title: '我的资质', roles: ['TEACHER'] } },
-      { path: 'qualification/review', component: () => import('@/views/qualification/QualificationReview.vue'), meta: { title: '资质审核', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] } },
+      { path: 'qualification/submit', component: () => import('@/views/qualification/QualificationSubmit.vue'), meta: { title: '导师资格申报', roles: ['TEACHER'] } },
+      { path: 'qualification/my', component: () => import('@/views/qualification/MyQualification.vue'), meta: { title: '我的导师资格申报', roles: ['TEACHER'] } },
+      { path: 'qualification/review', component: () => import('@/views/qualification/QualificationReview.vue'), meta: { title: '导师资格审查', roles: ['DEPT_ADMIN', 'COLLEGE_ADMIN'] } },
       { path: 'qualification/double-review', component: () => import('@/views/DoubleInnovationReview.vue'), meta: { title: '双创立项审核', roles: ['COLLEGE_ADMIN'] } },
       // 课题申报
       { path: 'topic/submit', component: () => import('@/views/topic/TopicSubmit.vue'), meta: { title: '提交课题', roles: ['TEACHER'] } },

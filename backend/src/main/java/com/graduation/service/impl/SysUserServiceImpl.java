@@ -22,7 +22,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -49,7 +49,7 @@ import java.util.stream.Collectors;
 public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> implements SysUserService {
 
     private final CacheHelper cacheHelper;
-    private final StringRedisTemplate redisTemplate;
+    private final RedisTemplate<String,String> redisTemplate;
     // Use BCryptPasswordEncoder directly to avoid circular dependency with SecurityConfig
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final OrganizationMapper organizationMapper;
@@ -60,9 +60,11 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     private SysUserServiceImpl self;
     private final Map<String, UserImportResultVO> importResults = new ConcurrentHashMap<>();
 
+    private static final String DEFAULT_STUDENT_PASSWORD = "Kjxy@2027";
+    private static final String DEFAULT_TEACHER_PASSWORD = "Jsj@22183321";
     private static final int BATCH_SIZE = 500;
 
-    private static final String IMPORT_RESULT_KEY_PREFIX = "v2:import:result:";
+    private static final String IMPORT_RESULT_KEY_PREFIX = "import:result:";
     private static final int IMPORT_RESULT_TTL_MINUTES = 60;
 
     @Override
@@ -348,8 +350,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         Set<String> seenUsernames = new HashSet<>();
         List<SysUser> usersToInsert = new ArrayList<>();
         int skippedCount = 0; // 数据库已存在的数量（不算失败也不算成功）
-        // 不同角色使用不同的默认密码（与前端“批量导入”说明文案保持一致）
-        String defaultPassword = "STUDENT".equals(roleType) ? "Kjxy@2027" : "Jsj@22183321";
+        String defaultPassword = "STUDENT".equals(roleType)
+                ? DEFAULT_STUDENT_PASSWORD
+                : DEFAULT_TEACHER_PASSWORD;
         String encodedPassword = passwordEncoder.encode(defaultPassword);
 
         for (int i = 0; i < allData.size(); i++) {
@@ -372,7 +375,6 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 continue;
             }
 
-            // 学生必须指定所属专业；教师所属机构为选填，可留空
             if ("STUDENT".equals(roleType) && StrUtil.isBlank(dto.orgName())) {
                 UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
                 row.setRowNumber(rowNumber);
@@ -405,6 +407,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 continue;
             }
 
+
+
             String username = dto.username().trim();
 
             // 检查 Excel 内部重复（只拒绝第二次及以后的重复行）
@@ -422,13 +426,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 continue;
             }
 
-            // 解析所属机构：教师所属机构为选填，未填写时机构留空
-            Long orgId = null;
-            String orgType = null;
-            if ("TEACHER".equals(roleType) && StrUtil.isBlank(dto.orgName())) {
-                orgId = null;
-                orgType = null;
-            } else {
+            Organization organization = null;
+            if (StrUtil.isNotBlank(dto.orgName())) {
                 List<Organization> organizations = orgNameToOrgMap.get(dto.orgName().trim());
                 if (organizations == null || organizations.isEmpty()) {
                     UserImportResultVO.FailedRow row = new UserImportResultVO.FailedRow();
@@ -462,9 +461,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                     failedRows.add(row);
                     continue;
                 }
-                Organization organization = matchedOrganizations.get(0);
-                orgId = organization.getId();
-                orgType = organization.getOrgType();
+                organization = matchedOrganizations.get(0);
             }
 
             Long advisorId = null;
@@ -483,8 +480,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             user.setUsername(username);
             user.setPassword(encodedPassword);
             user.setRealName(dto.realName().trim());
-            user.setOrgId(orgId);
-            user.setOrgType(orgType);
+            user.setOrgId(organization == null ? null : organization.getId());
+            user.setOrgType(organization == null ? null : organization.getOrgType());
             user.setRoleCodes(roleType);
             user.setGender(StrUtil.isBlank(dto.gender()) ? "男" : dto.gender().trim());
             user.setPhone(dto.phone());
@@ -535,8 +532,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                     new AnalysisEventListener<TeacherUserImportDTO>() {
                         @Override
                         public void invoke(TeacherUserImportDTO data, AnalysisContext context) {
-                            rows.add(new ImportRow(data.getUsername(), data.getRealName(), null,
-                                    null, data.getEmail(), null, null, data.getOrgName(), null));
+                            rows.add(new ImportRow(data.getUsername(), data.getRealName(), data.getGender(),
+                                    data.getPhone(), data.getEmail(), null, null, data.getOrgName(), null));
                         }
 
                         @Override
@@ -609,7 +606,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     }
 
     private String usernameCacheKey(String username) {
-        return "v2:username:" + username;
+        return "username:" + username;
     }
 
     private void evictUsernameCacheAfterCommit(String username) {
