@@ -216,10 +216,7 @@ const rules = {
   topicName: [{ required: true, message: '请输入课题名称', trigger: 'blur' }],
   targetMajorIds: [{ required: true, type: 'array', min: 1, message: '请至少选择一个面向专业', trigger: 'change' }],
   targetGrade: [{ required: true, message: '请输入面向年级', trigger: 'blur' }],
-  topicType: [{ required: true, message: '请选择课题类型', trigger: 'change' }],
-  abstractContent: [{ required: true, message: '请输入研究内容摘要', trigger: 'blur' }],
-  techRoute: [{ required: true, message: '请输入技术路线', trigger: 'blur' }],
-  expectedResult: [{ required: true, message: '请输入预期成果', trigger: 'blur' }]
+  topicType: [{ required: true, message: '请选择课题类型', trigger: 'change' }]
 }
 
 const uploadUrl = '/api/qualification/upload-attachment'
@@ -341,11 +338,6 @@ async function handleSubmit() {
     return
   }
   
-  if (formData.abstractContent.length < 200) {
-    ElMessage.warning('研究内容摘要不少于200字')
-    return
-  }
-
   // 构建文件路径 JSON
   const topicAttachment = topicFileList.value.length > 0 
     ? JSON.stringify(topicFileList.value.map(f => ({ originalName: f.name, path: f.path })))

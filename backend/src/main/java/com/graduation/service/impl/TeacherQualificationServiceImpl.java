@@ -27,6 +27,7 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -56,6 +57,37 @@ public class TeacherQualificationServiceImpl extends ServiceImpl<TeacherQualific
             throw new RuntimeException("请至少选择一个申报专业");
         }
         Map<Long, Organization> majors = getValidMajors(majorIds);
+
+        // 仅待审核或已通过的专业视为已申报；已撤销、已驳回的专业允许重新申报。
+        Set<Long> previouslySubmittedMajorIds = new LinkedHashSet<>();
+        for (TeacherQualification previous : getByTeacherId(teacherId)) {
+            if (Integer.valueOf(3).equals(previous.getStatus())) {
+                continue;
+            }
+            List<TeacherQualificationMajorReview> previousReviews =
+                    qualificationMajorReviewMapper.selectByQualificationId(previous.getId());
+            if (!previousReviews.isEmpty()) {
+                previousReviews.stream()
+                        .filter(review -> Integer.valueOf(0).equals(review.getStatus())
+                                || Integer.valueOf(1).equals(review.getStatus()))
+                        .map(TeacherQualificationMajorReview::getMajorId)
+                        .filter(java.util.Objects::nonNull)
+                        .forEach(previouslySubmittedMajorIds::add);
+            } else if (Integer.valueOf(0).equals(previous.getStatus())
+                    || Integer.valueOf(1).equals(previous.getStatus())) {
+                // 兼容没有按专业审核明细的旧记录：待审/通过按主记录中的专业处理。
+                previouslySubmittedMajorIds.addAll(parseMajorIds(previous.getMajorIds()));
+            }
+        }
+        List<Long> duplicateMajorIds = majorIds.stream()
+                .filter(previouslySubmittedMajorIds::contains)
+                .toList();
+        if (!duplicateMajorIds.isEmpty()) {
+            String duplicateMajorNames = duplicateMajorIds.stream()
+                    .map(id -> majors.get(id).getName())
+                    .collect(Collectors.joining("、"));
+            throw new RuntimeException("以下专业已申报过，不能重复申报：" + duplicateMajorNames);
+        }
 
         TeacherQualification qualification = new TeacherQualification();
         qualification.setTeacherId(teacherId);

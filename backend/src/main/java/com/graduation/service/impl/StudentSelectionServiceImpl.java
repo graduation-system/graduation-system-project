@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -165,13 +166,22 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         List<ProjectTopicMajorReview> reviewRows = topicMajorReviewMapper.selectByTopicIds(topicIds);
         Map<Long, List<ProjectTopicMajorReview>> reviewsByTopic = reviewRows.stream()
                 .collect(Collectors.groupingBy(ProjectTopicMajorReview::getTopicId));
+        List<Long> reviewedMajorIds = reviewRows.stream()
+                .map(ProjectTopicMajorReview::getMajorId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, Organization> reviewedMajorsById = reviewedMajorIds.isEmpty()
+                ? Collections.emptyMap()
+                : organizationMapper.selectBatchIds(reviewedMajorIds).stream()
+                        .collect(Collectors.toMap(Organization::getId, Function.identity()));
 
         Organization studentMajor = organizationMapper.selectById(student.getOrgId());
         List<StudentSelection> selections = new ArrayList<>();
         for (VolunteerDTO vol : sortedVolunteers) {
             ProjectTopic topic = lockedTopics.get(vol.getTopicId());
-            if (!isTopicVisibleToStudent(topic, student,
-                    reviewsByTopic.getOrDefault(topic.getId(), Collections.emptyList()))) {
+            if (!isTopicVisibleToStudent(topic, student, studentMajor,
+                    reviewsByTopic.getOrDefault(topic.getId(), Collections.emptyList()), reviewedMajorsById)) {
                 throw new RuntimeException("您不符合该课题的面向专业或年级要求: " + topic.getTopicName());
             }
 
@@ -250,22 +260,34 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
         }
     }
 
-    private boolean isTopicVisibleToStudent(ProjectTopic topic, SysUser student,
-                                             List<ProjectTopicMajorReview> topicReviews) {
-        if (student.getOrgId() == null || student.getGrade() == null || student.getGrade().isBlank()) {
+    private boolean isTopicVisibleToStudent(ProjectTopic topic, SysUser student, Organization studentMajor,
+                                             List<ProjectTopicMajorReview> topicReviews,
+                                             Map<Long, Organization> reviewedMajorsById) {
+        if (student.getOrgId() == null || student.getGrade() == null || student.getGrade().isBlank()
+                || studentMajor == null) {
             return false;
         }
-        // 最终提交仍按“课题 + 学生专业”的审核明细校验，只是审核数据已批量加载到内存。
+        // 课题按“院系+专业名”审核；班级级别的同专业组织记录应共享该审核结果。
         boolean topicApproved = Objects.equals(topic.getStatus(), 1)
                 || Objects.equals(topic.getStatus(), 4);
         boolean majorMatched = topicReviews.stream()
-                .anyMatch(review -> Objects.equals(review.getMajorId(), student.getOrgId())
-                        && Objects.equals(review.getStatus(), 1));
+                .filter(review -> Objects.equals(review.getStatus(), 1))
+                .map(review -> reviewedMajorsById.get(review.getMajorId()))
+                .anyMatch(reviewedMajor -> isSameAcademicMajor(studentMajor, reviewedMajor));
         // Historical topics may not have target_grade; preserve their legacy unrestricted visibility.
         boolean gradeMatched = topic.getTargetGrade() == null
                 || topic.getTargetGrade().isBlank()
                 || student.getGrade().trim().equals(topic.getTargetGrade().trim());
         return topicApproved && majorMatched && gradeMatched;
+    }
+
+    private boolean isSameAcademicMajor(Organization first, Organization second) {
+        return first != null && second != null
+                && "MAJOR".equals(first.getOrgType())
+                && "MAJOR".equals(second.getOrgType())
+                && Objects.equals(first.getParentId(), second.getParentId())
+                && first.getName() != null && second.getName() != null
+                && first.getName().trim().equals(second.getName().trim());
     }
 
     @Override

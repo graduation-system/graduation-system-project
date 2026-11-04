@@ -96,9 +96,10 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         topic.setEnterpriseName(enterprise ? dto.getEnterpriseName().trim() : null);
         topic.setEnterpriseAttachmentPath(enterprise ? trimToNull(dto.getEnterpriseAttachmentPath()) : null);
         topic.setAttachmentPath(trimToNull(dto.getAttachmentPath()));
-        topic.setAbstractContent(dto.getAbstractContent().trim());
-        topic.setTechRoute(dto.getTechRoute().trim());
-        topic.setExpectedResult(dto.getExpectedResult().trim());
+        // abstract_content 在现有数据库中为 NOT NULL，未填写时存空字符串即可，无需改表结构。
+        topic.setAbstractContent(dto.getAbstractContent() == null ? "" : dto.getAbstractContent().trim());
+        topic.setTechRoute(trimToNull(dto.getTechRoute()));
+        topic.setExpectedResult(trimToNull(dto.getExpectedResult()));
         topic.setTeacherId(teacherId);
         topic.setTeacherName(teacher.getRealName());
         topic.setStatus(0);
@@ -168,17 +169,17 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
         requireText(dto.getTopicName(), "请输入课题名称");
         requireText(dto.getTargetGrade(), "请输入面向年级");
         requireText(dto.getTopicType(), "请选择课题类型");
-        requireText(dto.getAbstractContent(), "请输入研究内容摘要");
-        requireText(dto.getTechRoute(), "请输入技术路线");
-        requireText(dto.getExpectedResult(), "请输入预期成果");
+        if (dto.getAbstractContent() != null && !dto.getAbstractContent().isBlank()) {
+            int abstractLength = dto.getAbstractContent().trim().length();
+            if (abstractLength < 200) {
+                throw new RuntimeException("研究内容摘要不少于200字");
+            }
+            if (abstractLength > 500) {
+                throw new RuntimeException("研究内容摘要不能超过500字");
+            }
+        }
         if (!ALLOWED_TOPIC_TYPES.contains(dto.getTopicType().trim())) {
             throw new RuntimeException("课题类型不正确");
-        }
-        if (dto.getAbstractContent().trim().length() < 200) {
-            throw new RuntimeException("研究内容摘要不少于200字");
-        }
-        if (dto.getAbstractContent().trim().length() > 500) {
-            throw new RuntimeException("研究内容摘要不能超过500字");
         }
         if (dto.getTopicName().trim().length() > 200) {
             throw new RuntimeException("课题名称长度不能超过200个字符");
@@ -267,14 +268,23 @@ public class ProjectTopicServiceImpl extends ServiceImpl<ProjectTopicMapper, Pro
                 || student.getGrade().isBlank()) {
             return new PageResult<>(0L, java.util.Collections.emptyList(), page, size);
         }
+        Organization studentMajor = organizationMapper.selectById(student.getOrgId());
+        if (studentMajor == null || !"MAJOR".equals(studentMajor.getOrgType())) {
+            return new PageResult<>(0L, java.util.Collections.emptyList(), page, size);
+        }
 
         LambdaQueryWrapper<ProjectTopic> wrapper = new LambdaQueryWrapper<>();
-        // 总表状态只是汇总；学生可见性严格取决于“该学生专业”的审核明细是否通过。
+        // 班级在当前组织表中被建成多个同名 MAJOR 节点；按院系+专业名匹配，避免只对某一个班级可见。
         wrapper.in(ProjectTopic::getStatus, 1, 4)
                 // 以已录取记录为准，不能用可能遗留的 selected_count 过滤待审核志愿。
                 .notExists("SELECT 1 FROM student_selection ss WHERE ss.topic_id = project_topic.id AND ss.status = 1")
                 // New topics are grade-scoped; historical topics without a grade remain compatible.
-                .apply("EXISTS (SELECT 1 FROM project_topic_major_review r WHERE r.topic_id = project_topic.id AND r.major_id = {0} AND r.status = 1)", student.getOrgId())
+                .apply("EXISTS (SELECT 1 FROM project_topic_major_review r " +
+                        "JOIN organization reviewed_major ON reviewed_major.id = r.major_id " +
+                        "WHERE r.topic_id = project_topic.id AND r.status = 1 " +
+                        "AND reviewed_major.org_type = 'MAJOR' AND reviewed_major.parent_id = {0} " +
+                        "AND TRIM(reviewed_major.name) = {1})",
+                        studentMajor.getParentId(), studentMajor.getName().trim())
                 .and(w -> w.isNull(ProjectTopic::getTargetGrade)
                         .or().eq(ProjectTopic::getTargetGrade, "")
                         .or().eq(ProjectTopic::getTargetGrade, student.getGrade().trim()));
