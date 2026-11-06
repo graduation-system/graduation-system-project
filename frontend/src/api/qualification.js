@@ -20,6 +20,10 @@ export function reviewQualification(id, status, reason, rejectAttachmentPath, ma
   return request({ url: `/qualification/review/${id}/${status}`, method: 'post', params: { ...(reason ? { reason } : {}), ...(rejectAttachmentPath ? { rejectAttachmentPath } : {}), ...(majorId ? { majorId } : {}) } })
 }
 
+export function batchReviewQualification(data) {
+  return request({ url: '/qualification/batch-review', method: 'post', data })
+}
+
 export function withdrawQualification(id) {
   return request({ url: `/qualification/${id}/withdraw`, method: 'post' })
 }

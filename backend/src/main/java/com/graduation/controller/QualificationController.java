@@ -2,6 +2,7 @@ package com.graduation.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.graduation.dto.BatchReviewDTO;
 import com.graduation.dto.QualificationDTO;
 import com.graduation.entity.SysUser;
 import com.graduation.entity.TeacherQualification;
@@ -27,6 +28,11 @@ import java.nio.file.Paths;
 import java.util.UUID;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/qualification")
@@ -134,6 +140,52 @@ public class QualificationController {
         SysUser user = sysUserService.getByUsername(auth.getName());
         qualificationService.review(id, majorId, status, reason, rejectAttachmentPath, user.getId());
         return R.ok();
+    }
+
+    /**
+     * 批量资质审核：逐条复用单条审核 Service（每条各自独立事务），单条失败不影响其余记录。
+     * 不改写原有审核逻辑，权限校验、缓存清理、汇总状态刷新等仍由原 Service 全权处理。
+     */
+    @PostMapping("/batch-review")
+    @PreAuthorize("hasAnyAuthority('DEPT_ADMIN','COLLEGE_ADMIN')")
+    public R<Map<String, Object>> batchReview(@RequestBody BatchReviewDTO dto, Authentication auth) {
+        SysUser user = sysUserService.getByUsername(auth.getName());
+        if (dto.getStatus() == null || (dto.getStatus() != 1 && dto.getStatus() != 2)) {
+            throw new RuntimeException("审核状态不正确");
+        }
+        List<BatchReviewDTO.Item> items = dto.getItems();
+        if (items == null || items.isEmpty()) {
+            throw new RuntimeException("请至少选择一条待审核记录");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        List<String> errors = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        int total = 0, success = 0, failed = 0;
+        for (BatchReviewDTO.Item item : items) {
+            if (item == null || item.getId() == null || item.getMajorId() == null) {
+                failed++;
+                errors.add("存在缺少 id 或 majorId 的审核项");
+                continue;
+            }
+            if (!seen.add(item.getId() + ":" + item.getMajorId())) {
+                continue;
+            }
+            total++;
+            try {
+                qualificationService.review(item.getId(), item.getMajorId(), dto.getStatus(),
+                        dto.getReason(), dto.getRejectAttachmentPath(), user.getId());
+                success++;
+            } catch (Exception e) {
+                failed++;
+                String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                errors.add("申报 " + item.getId() + " / 专业 " + item.getMajorId() + "：" + msg);
+            }
+        }
+        result.put("total", total);
+        result.put("success", success);
+        result.put("failed", failed);
+        result.put("errors", errors);
+        return R.ok(result);
     }
 
     @PostMapping("/{id}/withdraw")

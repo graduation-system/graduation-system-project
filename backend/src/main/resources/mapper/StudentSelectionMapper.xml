@@ -102,18 +102,6 @@
         LEFT JOIN sys_user u ON s.student_id = u.id
         WHERE p.teacher_id = #{teacherId}
           AND s.status &lt;&gt; 4
-          AND NOT EXISTS (
-              SELECT 1
-              FROM student_selection s2
-              INNER JOIN project_topic p2 ON s2.topic_id = p2.id
-              WHERE s2.student_id = s.student_id
-                AND p2.teacher_id = p.teacher_id
-                AND (
-                    (s2.status = 1 AND s.status &lt;&gt; 1)
-                    OR (s2.status = s.status AND s2.volunteer_order &lt; s.volunteer_order)
-                    OR (s2.status = s.status AND s2.volunteer_order = s.volunteer_order AND s2.id &gt; s.id)
-                )
-          )
         <if test="studentName != null and studentName != ''">
             AND s.student_name LIKE CONCAT('%', #{studentName}, '%')
         </if>
@@ -141,18 +129,6 @@
         LEFT JOIN sys_user u ON s.student_id = u.id
         WHERE p.teacher_id = #{teacherId}
           AND s.status &lt;&gt; 4
-          AND NOT EXISTS (
-              SELECT 1
-              FROM student_selection s2
-              INNER JOIN project_topic p2 ON s2.topic_id = p2.id
-              WHERE s2.student_id = s.student_id
-                AND p2.teacher_id = p.teacher_id
-                AND (
-                    (s2.status = 1 AND s.status &lt;&gt; 1)
-                    OR (s2.status = s.status AND s2.volunteer_order &lt; s.volunteer_order)
-                    OR (s2.status = s.status AND s2.volunteer_order = s.volunteer_order AND s2.id &gt; s.id)
-                )
-          )
         <if test="studentName != null and studentName != ''">
             AND s.student_name LIKE CONCAT('%', #{studentName}, '%')
         </if>

@@ -57,6 +57,9 @@
             <el-tag>{{ formatPhase(row.selectionPhase) }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column prop="createTime" label="提交时间" width="170" sortable="custom">
+          <template #default="{ row }">{{ row.createTime || '-' }}</template>
+        </el-table-column>
         <el-table-column prop="isDoubleInnovation" label="双创" width="80">
           <template #default="{ row }">
             <el-tag v-if="row.isDoubleInnovation === 1" type="success">是</el-tag>
@@ -126,7 +129,7 @@ const pagination = reactive({
 
 const sortParams = reactive({
   sortBy: 'createTime',
-  sortOrder: 'desc'
+  sortOrder: 'asc'
 })
 
 // 加载学生列表
@@ -173,7 +176,7 @@ const handleSortChange = ({ prop, order }) => {
     sortParams.sortOrder = order === 'ascending' ? 'asc' : 'desc'
   } else {
     sortParams.sortBy = 'createTime'
-    sortParams.sortOrder = 'desc'
+    sortParams.sortOrder = 'asc'
   }
   loadStudents()
 }

@@ -36,6 +36,10 @@ export function reviewTopic(id, status, reason, rejectAttachmentPath, majorId) {
   return request({ url: `/topic/review/${id}/${status}`, method: 'post', params: { ...(reason ? { reason } : {}), ...(rejectAttachmentPath ? { rejectAttachmentPath } : {}), ...(majorId ? { majorId } : {}) } })
 }
 
+export function batchReviewTopic(data) {
+  return request({ url: '/topic/batch-review', method: 'post', data })
+}
+
 export function withdrawTopic(id) {
   return request({ url: `/topic/${id}/withdraw`, method: 'post' })
 }

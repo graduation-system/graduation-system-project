@@ -16,8 +16,7 @@
       </el-form-item>
       <el-form-item label="年级">
         <el-select v-model="searchForm.grade" placeholder="全部年级" clearable style="width: 120px;">
-          <el-option label="2021" value="2021" />
-          <el-option label="2022" value="2022" />
+          <el-option v-for="grade in gradeOptions" :key="grade" :label="grade" :value="grade" />
         </el-select>
       </el-form-item>
       <el-form-item label="导师">
@@ -80,9 +79,15 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getAssignmentPage, publicize } from '@/api/assignment'
+import { getDashboardGrades } from '@/api/dashboard'
 
 const loading = ref(false)
 const tableData = ref([])
+const gradeOptions = ref([])
+
+async function loadGradeOptions() {
+  try { gradeOptions.value = await getDashboardGrades() || [] } catch (e) { gradeOptions.value = [] }
+}
 
 const searchForm = reactive({ grade: '', studentName: '', studentNo: '', teacherName: '', dateRange: [], status: null })
 
@@ -152,7 +157,7 @@ async function handlePublicize() {
   }
 }
 
-onMounted(loadData)
+onMounted(() => { loadData(); loadGradeOptions() })
 </script>
 
 <style scoped lang="scss">

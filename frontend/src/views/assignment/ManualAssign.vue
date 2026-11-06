@@ -11,8 +11,7 @@
       </el-form-item>
       <el-form-item label="年级">
         <el-select v-model="searchForm.grade" placeholder="全部年级" clearable style="width: 120px;">
-          <el-option label="2021" value="2021" />
-          <el-option label="2022" value="2022" />
+          <el-option v-for="grade in gradeOptions" :key="grade" :label="grade" :value="grade" />
         </el-select>
       </el-form-item>
       <el-form-item label="阶段">
@@ -149,6 +148,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { getAssignmentPage, getTeacherCapacity, manualAssign } from '@/api/assignment'
 import { getApprovedTopicsByTeacher } from '@/api/topic'
 import { getUserList } from '@/api/user'
+import { getDashboardGrades } from '@/api/dashboard'
 
 const loading = ref(false)
 const tableData = ref([])
@@ -158,6 +158,11 @@ const assignVisible = ref(false)
 const submitting = ref(false)
 const topicLoading = ref(false)
 const teacherCapacity = ref(null)
+const gradeOptions = ref([])
+
+async function loadGradeOptions() {
+  try { gradeOptions.value = await getDashboardGrades() || [] } catch (e) { gradeOptions.value = [] }
+}
 
 const searchForm = reactive({ grade: '', phase: '', studentName: '', studentNo: '', status: null })
 
@@ -303,7 +308,7 @@ async function handleConfirm() {
   } catch (e) { /* silent */ } finally { submitting.value = false }
 }
 
-onMounted(() => { loadData(); loadTeachers() })
+onMounted(() => { loadData(); loadTeachers(); loadGradeOptions() })
 </script>
 
 <style scoped lang="scss">
