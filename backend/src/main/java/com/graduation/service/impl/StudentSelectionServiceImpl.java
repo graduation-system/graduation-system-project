@@ -422,10 +422,11 @@ public class StudentSelectionServiceImpl extends ServiceImpl<StudentSelectionMap
                 && !topic.getTargetGrade().trim().equals(lockedStudent.getGrade().trim()))) {
             throw new RuntimeException("Topic grade does not match student");
         }
-        boolean majorApproved = topicMajorReviewMapper.selectCount(new LambdaQueryWrapper<ProjectTopicMajorReview>()
-                .eq(ProjectTopicMajorReview::getTopicId, topic.getId())
-                .eq(ProjectTopicMajorReview::getMajorId, lockedStudent.getOrgId())
-                .eq(ProjectTopicMajorReview::getStatus, 1)) > 0;
+        // 课题按「逻辑专业」（同院系 + 同名）判定，与学生端可见性/提交校验保持一致。
+        // organization 把同一专业按班级拆成多条 MAJOR 记录，学生 org_id 是班级级 id，
+        // 而课题审核明细只挂在逻辑专业的代表记录上，用物理 id 相等会误拒该专业的其他班级。
+        boolean majorApproved = topicMajorReviewMapper
+                .countApprovedForStudentMajor(topic.getId(), lockedStudent.getOrgId()) > 0;
         if (!majorApproved) {
             throw new RuntimeException("Topic is not approved for the student's major");
         }

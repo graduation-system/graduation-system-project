@@ -8,4 +8,23 @@
   <foreach collection="topicIds" item="id" open="(" separator="," close=")">#{id}</foreach>
   ORDER BY topic_id, id
  </select>
+
+ <!--
+   同一专业在 organization 中按班级拆成多条 MAJOR 记录（同 parent_id、同 name、class_name 不同）。
+   学生 sys_user.org_id 指向班级级记录，而课题审核明细只挂在逻辑专业的代表记录上，
+   因此不能直接用 major_id 相等判断。这里的判定与学生端可见性查询保持一致：
+   同院系(parent_id) + 同名(TRIM(name)) + 均为 MAJOR + 明细已通过(status=1)。
+ -->
+ <select id="countApprovedForStudentMajor" resultType="int">
+  SELECT COUNT(1)
+  FROM project_topic_major_review r
+  JOIN organization reviewed_major ON reviewed_major.id = r.major_id
+  JOIN organization student_major ON student_major.id = #{studentOrgId}
+  WHERE r.topic_id = #{topicId}
+    AND r.status = 1
+    AND reviewed_major.org_type = 'MAJOR'
+    AND student_major.org_type = 'MAJOR'
+    AND reviewed_major.parent_id = student_major.parent_id
+    AND TRIM(reviewed_major.name) = TRIM(student_major.name)
+ </select>
 </mapper>

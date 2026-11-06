@@ -1,12 +1,10 @@
 package com.graduation.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.graduation.config.CacheHelper;
 import com.graduation.entity.MentorAssignment;
 import com.graduation.entity.OperationLog;
 import com.graduation.entity.ProjectTopic;
-import com.graduation.entity.ProjectTopicMajorReview;
 import com.graduation.entity.Organization;
 import com.graduation.entity.StudentSelection;
 import com.graduation.entity.SysUser;
@@ -151,10 +149,9 @@ public class MentorAssignmentServiceImpl extends ServiceImpl<MentorAssignmentMap
         }
         // 课题允许处于“通过”或“部分通过”；但学生所属专业的审核明细必须已通过。
         boolean topicApproved = Objects.equals(topic.getStatus(), 1) || Objects.equals(topic.getStatus(), 4);
-        boolean majorApproved = topicMajorReviewMapper.selectCount(new LambdaQueryWrapper<ProjectTopicMajorReview>()
-                .eq(ProjectTopicMajorReview::getTopicId, topicId)
-                .eq(ProjectTopicMajorReview::getMajorId, student.getOrgId())
-                .eq(ProjectTopicMajorReview::getStatus, 1)) > 0;
+        // 与教师确认录取保持一致：按「逻辑专业」判定，避免班级级 org_id 与代表记录 id 不等而误拒。
+        boolean majorApproved = topicMajorReviewMapper
+                .countApprovedForStudentMajor(topicId, student.getOrgId()) > 0;
         if (!topicApproved || !majorApproved) {
             throw new RuntimeException("该学生所属专业的课题尚未审核通过，无法分配");
         }
